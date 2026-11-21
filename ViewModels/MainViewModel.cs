@@ -34,6 +34,8 @@ public class MainViewModel : ViewModelBase
     private bool _isStartupLoading = true;
     private DateTime _lastCliStatusRefreshUtc = DateTime.MinValue;
     private RecommendationSummary _recommendationSummary = new();
+    private AiUsageItem? _recommendedItem;
+    private AntigravityCardMode? _lastAutoSyncedAntigravityMode;
 
     public bool IsStartupLoading
     {
@@ -131,6 +133,12 @@ public class MainViewModel : ViewModelBase
                 OnPropertyChanged(nameof(RecommendedNextCandidatesText));
             }
         }
+    }
+
+    public AiUsageItem? RecommendedItem
+    {
+        get => _recommendedItem;
+        private set => SetProperty(ref _recommendedItem, value);
     }
 
     public bool IsRecommendationEnabled => _settings.Recommendation.IsEnabled;
@@ -348,7 +356,17 @@ public class MainViewModel : ViewModelBase
 
     public void UpdateRecommendations()
     {
-        RecommendationSummary = AiRecommendationService.EvaluateAndApply(Items, _settings.Recommendation);
+        var summary = AiRecommendationService.EvaluateAndApply(Items, _settings.Recommendation);
+        RecommendedItem = summary.TopCandidate != null
+            ? Items.FirstOrDefault(x => x.ServiceType == summary.TopCandidate.ServiceType)
+            : null;
+
+        // おすすめモード有効時は、Antigravityのおすすめ枠が変化したタイミングでカード表示も自動切替する
+        // （同じ枠のままの定期更新では、ユーザーが手動で切り替えた表示を上書きしない）
+        _lastAutoSyncedAntigravityMode = AiRecommendationService.SyncAntigravityCardMode(
+            Items, summary, _lastAutoSyncedAntigravityMode);
+
+        RecommendationSummary = summary;
     }
 
     private void FocusRecommendedItem()

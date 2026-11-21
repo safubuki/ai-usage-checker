@@ -11,14 +11,15 @@
 
         <!-- 優先度セグメントボタン -->
         <Style x:Key="PriorityPillButton" TargetType="Button">
-            <Setter Property="Width" Value="30"/>
-            <Setter Property="Height" Value="18"/>
-            <Setter Property="FontSize" Value="9"/>
+            <Setter Property="MinWidth" Value="28"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="Padding" Value="5,0"/>
+            <Setter Property="FontSize" Value="10"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Background" Value="#1A2220"/>
-            <Setter Property="Foreground" Value="#9CA3AF"/>
-            <Setter Property="BorderBrush" Value="#2D3834"/>
+            <Setter Property="Foreground" Value="#B4BCC8"/>
+            <Setter Property="BorderBrush" Value="#3A4842"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Margin" Value="2,0,0,0"/>
             <Setter Property="Template">
@@ -29,6 +30,7 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="4"
+                                Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -47,9 +49,9 @@
 
         <!-- 数値増減の小ボタン -->
         <Style x:Key="StepButton" TargetType="Button">
-            <Setter Property="Width" Value="18"/>
-            <Setter Property="Height" Value="18"/>
-            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Background" Value="#1F2B27"/>
@@ -97,18 +99,17 @@
             </Grid.RowDefinitions>
 
             <!-- 1. ヘッダー -->
-            <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid Grid.Row="0" Margin="0,0,0,7">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="★" FontSize="12" Foreground="#38BDF8" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="最適AIおすすめ設定" FontSize="13.5" FontWeight="Bold" Foreground="#F9FAFB" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <TextBlock Text="リセット日が近い枠を優先・直前は自動で温存解除して使い切り推奨（即時反映）"
-                               FontSize="9" Foreground="#9CA3AF" Margin="0,1,0,0"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                            Background="Transparent"
+                            ToolTip="優先度とリセット日の近さで判定します。リセット直前は自動で温存を解除して使い切りを勧めます（変更は即時反映）">
+                    <TextBlock Text="★" FontSize="13" Foreground="#38BDF8" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="最適AIおすすめ設定" FontSize="14.5" FontWeight="Bold" Foreground="#F9FAFB" VerticalAlignment="Center"/>
+                    <TextBlock Text="（変更は即時反映）" FontSize="10" Foreground="#B4BCC8" Margin="6,1,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
 
                 <Button Grid.Column="1"
@@ -143,16 +144,15 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="おすすめモード" FontSize="10.5" FontWeight="Bold" Foreground="#F3F4F6"/>
-                                    <TextBlock Text="オフにすると右下パネルとカードの順位表示(1・2・3)が消えます" FontSize="8.5" Foreground="#9CA3AF"/>
-                                </StackPanel>
+                                <TextBlock Grid.Column="0" Text="おすすめモード" FontSize="12" FontWeight="Bold" Foreground="#F3F4F6"
+                                           VerticalAlignment="Center"
+                                           ToolTip="オフにすると右下パネルとカードの順位表示(1・2・3)が消えます"/>
                                 <ToggleButton x:Name="EnableRecommendationToggle"
                                               Grid.Column="1"
                                               IsChecked="{Binding IsEnabled}"
                                               VerticalAlignment="Center"
                                               Cursor="Hand"
-                                              ToolTip="おすすめモードのオン／オフを切り替え">
+                                              ToolTip="おすすめモードのオン／オフを切り替え（オフで右下パネルと順位表示が消えます）">
                                     <ToggleButton.Template>
                                         <ControlTemplate TargetType="ToggleButton">
                                             <Border x:Name="Track"
@@ -165,8 +165,8 @@
                                                 <Grid>
                                                     <TextBlock x:Name="StateLabel"
                                                                Text="OFF"
-                                                               FontSize="8.5" FontWeight="Bold"
-                                                               Foreground="#9CA3AF"
+                                                               FontSize="9.5" FontWeight="Bold"
+                                                               Foreground="#B4BCC8"
                                                                HorizontalAlignment="Right"
                                                                VerticalAlignment="Center"
                                                                Margin="0,0,6,0"/>
@@ -198,6 +198,58 @@
                                 </ToggleButton>
                             </Grid>
 
+                            <!-- 優先度の効き方 (強め / 控えめ) -->
+                            <Grid x:Name="PriorityWeightRow" Margin="0,0,0,6" IsEnabled="{Binding IsEnabled}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="優先度の効き方" FontSize="12" FontWeight="Bold" Foreground="#F3F4F6"/>
+                                    <TextBlock x:Name="PriorityWeightDescriptionText"
+                                               Text="{Binding PriorityWeightDescription}"
+                                               ToolTip="{Binding PriorityWeightDescription}"
+                                               FontSize="10" Foreground="#B4BCC8"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="強め"
+                                            Command="{Binding SetPriorityWeightCommand}"
+                                            CommandParameter="Strong"
+                                            ToolTip="優先度の高いAIから使い、使い過ぎ・温存ライン到達時だけ次へ交代">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PriorityPillButton}">
+                                                <Setter Property="Padding" Value="7,0"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsStrongPriorityWeight}" Value="True">
+                                                        <Setter Property="Background" Value="#0C4A6E"/>
+                                                        <Setter Property="BorderBrush" Value="#38BDF8"/>
+                                                        <Setter Property="Foreground" Value="#E0F2FE"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="控えめ"
+                                            Command="{Binding SetPriorityWeightCommand}"
+                                            CommandParameter="Mild"
+                                            ToolTip="リセット日の近さも同じくらい考慮し、各枠を満遍なく使う">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PriorityPillButton}">
+                                                <Setter Property="Padding" Value="7,0"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMildPriorityWeight}" Value="True">
+                                                        <Setter Property="Background" Value="#064E3B"/>
+                                                        <Setter Property="BorderBrush" Value="#34D399"/>
+                                                        <Setter Property="Foreground" Value="#D1FAE5"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
                             <Grid IsEnabled="{Binding IsEnabled}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -212,16 +264,15 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                            <TextBlock Text="5時間枠の温存ライン" FontSize="9.5" FontWeight="SemiBold" Foreground="#E5E7EB"/>
-                                            <TextBlock Text="2〜3ターン予備を残す目安" FontSize="8" Foreground="#9CA3AF"/>
-                                        </StackPanel>
+                                        <TextBlock Grid.Column="0" Text="5時間枠の温存" FontSize="11" FontWeight="SemiBold" Foreground="#E5E7EB"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="5時間枠の残量がこの値以下になったら、2〜3ターン分の予備として残し次のAIを優先します"/>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button Content="−" Style="{StaticResource StepButton}" Command="{Binding DecreaseFiveHourReserveCommand}" ToolTip="5%下げる"/>
                                             <TextBlock x:Name="FiveHourReserveText"
                                                        Text="{Binding FiveHourReserveDisplay}"
-                                                       Width="30" TextAlignment="Center" VerticalAlignment="Center"
-                                                       FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                                                       Width="34" TextAlignment="Center" VerticalAlignment="Center"
+                                                       FontSize="12" FontWeight="Bold" Foreground="#38BDF8"/>
                                             <Button Content="＋" Style="{StaticResource StepButton}" Command="{Binding IncreaseFiveHourReserveCommand}" ToolTip="5%上げる"/>
                                         </StackPanel>
                                     </Grid>
@@ -234,16 +285,15 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                            <TextBlock Text="週次/月次の温存ライン" FontSize="9.5" FontWeight="SemiBold" Foreground="#E5E7EB"/>
-                                            <TextBlock Text="Grok/Argon等の週次枠にも適用" FontSize="8" Foreground="#9CA3AF"/>
-                                        </StackPanel>
+                                        <TextBlock Grid.Column="0" Text="週次・月次の温存" FontSize="11" FontWeight="SemiBold" Foreground="#E5E7EB"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="週次・月次枠の残量がこの値以下になったら最終予備として残します（Grok/Argon等の5時間枠がないモデルにも適用）"/>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button Content="−" Style="{StaticResource StepButton}" Command="{Binding DecreaseWeeklyReserveCommand}" ToolTip="5%下げる"/>
                                             <TextBlock x:Name="WeeklyReserveText"
                                                        Text="{Binding WeeklyReserveDisplay}"
-                                                       Width="30" TextAlignment="Center" VerticalAlignment="Center"
-                                                       FontSize="10.5" FontWeight="Bold" Foreground="#34D399"/>
+                                                       Width="34" TextAlignment="Center" VerticalAlignment="Center"
+                                                       FontSize="12" FontWeight="Bold" Foreground="#34D399"/>
                                             <Button Content="＋" Style="{StaticResource StepButton}" Command="{Binding IncreaseWeeklyReserveCommand}" ToolTip="5%上げる"/>
                                         </StackPanel>
                                     </Grid>
@@ -257,14 +307,15 @@
                             IsEnabled="{Binding IsEnabled}">
                         <StackPanel>
                             <Grid Margin="0,0,0,4">
-                                <TextBlock Text="対象モデルと優先度" FontSize="10" FontWeight="Bold" Foreground="#D1D5DB"/>
-                                <TextBlock Text="リセット日が近い順を基本に、優先度で微調整" FontSize="8.5" Foreground="#9CA3AF" HorizontalAlignment="Right"/>
+                                <TextBlock Text="対象モデルと優先度" FontSize="12" FontWeight="Bold" Foreground="#E5E7EB"/>
+                                <TextBlock Text="高いほど優先して使う" FontSize="10" Foreground="#B4BCC8" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           ToolTip="優先度がどれだけ強く効くかは「優先度の効き方」で変わります"/>
                             </Grid>
 
                             <ItemsControl x:Name="TargetsItemsControl" ItemsSource="{Binding Targets}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Background="#0F1413" BorderBrush="#1D2B26" BorderThickness="1" CornerRadius="5" Padding="7,4" Margin="0,1.5">
+                                        <Border Background="#0F1413" BorderBrush="#1D2B26" BorderThickness="1" CornerRadius="5" Padding="7,3" Margin="0,1.5">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
@@ -277,9 +328,9 @@
                                                           VerticalAlignment="Center"
                                                           Cursor="Hand">
                                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding DisplayName}" FontSize="10" FontWeight="SemiBold" Foreground="#F3F4F6" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding DisplayName}" FontSize="11.5" FontWeight="SemiBold" Foreground="#F3F4F6" VerticalAlignment="Center"/>
                                                         <Border Background="#192420" BorderBrush="#283933" BorderThickness="1" CornerRadius="3" Padding="4,0.5" Margin="6,0,0,0" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding WindowSummary}" FontSize="8" Foreground="#9CA3AF"/>
+                                                            <TextBlock Text="{Binding WindowSummary}" FontSize="9.5" Foreground="#B4BCC8"/>
                                                         </Border>
                                                     </StackPanel>
                                                 </CheckBox>
@@ -287,7 +338,8 @@
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding IsEnabled}">
                                                     <Button Content="高"
                                                             Command="{Binding SetPriorityCommand}"
-                                                            CommandParameter="High">
+                                                            CommandParameter="High"
+                                                            ToolTip="優先度:高">
                                                         <Button.Style>
                                                             <Style TargetType="Button" BasedOn="{StaticResource PriorityPillButton}">
                                                                 <Style.Triggers>
@@ -300,9 +352,26 @@
                                                             </Style>
                                                         </Button.Style>
                                                     </Button>
+                                                    <Button Content="やや高"
+                                                            Command="{Binding SetPriorityCommand}"
+                                                            CommandParameter="MediumHigh"
+                                                            ToolTip="優先度:やや高 (高と中の間)">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource PriorityPillButton}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsMediumHighPriority}" Value="True">
+                                                                        <Setter Property="Background" Value="#134E4A"/>
+                                                                        <Setter Property="BorderBrush" Value="#2DD4BF"/>
+                                                                        <Setter Property="Foreground" Value="#CCFBF1"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
                                                     <Button Content="中"
                                                             Command="{Binding SetPriorityCommand}"
-                                                            CommandParameter="Medium">
+                                                            CommandParameter="Medium"
+                                                            ToolTip="優先度:中">
                                                         <Button.Style>
                                                             <Style TargetType="Button" BasedOn="{StaticResource PriorityPillButton}">
                                                                 <Style.Triggers>
@@ -315,9 +384,26 @@
                                                             </Style>
                                                         </Button.Style>
                                                     </Button>
+                                                    <Button Content="やや低"
+                                                            Command="{Binding SetPriorityCommand}"
+                                                            CommandParameter="MediumLow"
+                                                            ToolTip="優先度:やや低 (中と低の間)">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource PriorityPillButton}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsMediumLowPriority}" Value="True">
+                                                                        <Setter Property="Background" Value="#2F3B12"/>
+                                                                        <Setter Property="BorderBrush" Value="#A3E635"/>
+                                                                        <Setter Property="Foreground" Value="#ECFCCB"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
                                                     <Button Content="低"
                                                             Command="{Binding SetPriorityCommand}"
-                                                            CommandParameter="Low">
+                                                            CommandParameter="Low"
+                                                            ToolTip="優先度:低">
                                                         <Button.Style>
                                                             <Style TargetType="Button" BasedOn="{StaticResource PriorityPillButton}">
                                                                 <Style.Triggers>
@@ -346,7 +432,7 @@
                 <Button Content="初期設定に戻す"
                         Command="{Binding ResetDefaultsCommand}"
                         HorizontalAlignment="Left"
-                        Padding="8,3" FontSize="9.5"
+                        Padding="9,3" FontSize="10.5"
                         Background="#222927" Foreground="#CBD5E1"
                         BorderBrush="#374151" BorderThickness="1"
                         Cursor="Hand">
@@ -360,7 +446,7 @@
                 <Button Content="完了"
                         Command="{Binding CloseCommand}"
                         HorizontalAlignment="Right"
-                        Padding="14,3" FontSize="9.5" FontWeight="Bold"
+                        Padding="16,3" FontSize="10.5" FontWeight="Bold"
                         Background="#0E7490" Foreground="#F0F9FF"
                         BorderBrush="#38BDF8" BorderThickness="1"
                         Cursor="Hand">

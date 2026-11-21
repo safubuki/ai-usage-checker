@@ -21,6 +21,28 @@ public static class AiRecommendationService
         @"(?<!\d/)\b(?<hour>\d{1,2}):(?<minute>\d{2})\b",
         RegexOptions.Compiled);
 
+    /// <summary>
+    /// おすすめモード有効時に、Antigravityカードの表示モードをおすすめ枠の変化に合わせて自動同期する。
+    /// 同じおすすめ枠が継続している間の定期更新では、ユーザーの手動切替を尊重して上書きしない。
+    /// </summary>
+    public static AntigravityCardMode? SyncAntigravityCardMode(
+        IEnumerable<AiUsageItem> items,
+        RecommendationSummary summary,
+        AntigravityCardMode? lastSyncedMode)
+    {
+        if (!summary.IsEnabled) return null;
+
+        var agyItem = items.FirstOrDefault(x => x.ServiceType == AiServiceType.Gemini);
+        var recommendedMode = agyItem?.RecommendedAntigravityMode;
+        if (agyItem != null && recommendedMode.HasValue && recommendedMode != lastSyncedMode)
+        {
+            agyItem.CardMode = recommendedMode.Value;
+            return recommendedMode;
+        }
+
+        return lastSyncedMode;
+    }
+
     public static RecommendationSummary EvaluateAndApply(
         IReadOnlyList<AiUsageItem> items,
         RecommendationSettings settings,
@@ -33,6 +55,7 @@ public static class AiRecommendationService
         foreach (var item in items)
         {
             item.ClearRecommendation();
+            item.IsRecommendationModeActive = settings.IsEnabled;
         }
 
         if (!settings.IsEnabled)
@@ -141,7 +164,7 @@ public static class AiRecommendationService
         foreach (var cand in rankedList.Skip(1))
         {
             if (!seenServices.Add(cand.ServiceType)) continue;
-            distinctNext.Add($"{nextRankNum}. {GetCompactServiceLabel(cand.ServiceType)}");
+            distinctNext.Add($"{nextRankNum}. {GetCompactTargetLabel(cand.TargetKey)}");
             nextRankNum++;
             if (distinctNext.Count >= 2) break;
         }
@@ -157,7 +180,7 @@ public static class AiRecommendationService
             TopSubBadge = top.SubBadge,
             TopQuotaSummary = top.QuotaSummary,
             TopStatusNote = top.StatusNote,
-            NextCandidatesText = distinctNext.Count > 0 ? string.Join("  /  ", distinctNext) : "他の候補なし"
+            NextCandidatesText = distinctNext.Count > 0 ? string.Join(" / ", distinctNext) : "他の候補なし"
         };
     }
 
@@ -316,13 +339,8 @@ public static class AiRecommendationService
         // 1. ステージベース点: 快適（または使い切りモードで温存解除中）なら +1000、温存ゾーンは +0
         double score = isReserveZone ? 0.0 : 1000.0;
 
-        // 2. ユーザー優先度点（同条件なら高>中>低を守るが、リセット日が明確に近い枠は追い抜けるバランス）
-        score += config.Priority switch
-        {
-            RecommendationPriority.High => 60.0,
-            RecommendationPriority.Medium => 35.0,
-            _ => 0.0
-        };
+        // 2. ユーザー優先度点（使いたいAIをまず使う。リセット日の近さより優先度を重く見るが、使い過ぎ・リセット直前の余りでは下位が追い抜ける）
+        score += GetPriorityPoints(config.Priority, settings.PriorityWeight);
 
         // 3. リセット近接優先スコア（賞味期限が近い枠から順に使い、遠い枠は後ろに温存する中核ロジック）
         double paceRatio = 1.0;
@@ -421,6 +439,39 @@ public static class AiRecommendationService
         }, ltDaysLeft);
     }
 
+    /// <summary>
+    /// 優先度による加点。優先度の効き方 (PriorityWeight) によって1段階あたりの重みが変わる。
+    ///
+    /// 【強め】1段階30点 (高120 / やや高90 / 中60 / やや低30 / 低0)
+    /// 使いたい(優先度の高い)AIをまず使い、そのAIを使い過ぎると十分な開発を続けられなくなる時だけ下位のAIへ回す。
+    /// - 1段階の差(30点)は、週次の消費ペースが速すぎる時の最大減点(-30点)と釣り合う → 使い過ぎ時は1段下と交代し始める
+    /// - リセット日の近さ(最大+70点)と余りの消化ブースト(最大+35点)は残すため、リセット直前に大量に余っている下位の枠は追い抜ける
+    ///
+    /// 【控えめ】高60 / やや高47.5 / 中35 / やや低17.5 / 低0 (従来の配分)
+    /// リセット日の近さが優先度と同程度に効くため、リセットが2日ほど早い枠は1段階上の枠を追い抜く。
+    ///
+    /// どちらの効き方でも、温存ライン以下は基本点(+1000)が消えるため、優先度に関係なく次のAIへ回る。
+    /// </summary>
+    internal static double GetPriorityPoints(RecommendationPriority priority, RecommendationPriorityWeight weight) => weight switch
+    {
+        RecommendationPriorityWeight.Mild => priority switch
+        {
+            RecommendationPriority.High => 60.0,
+            RecommendationPriority.MediumHigh => 47.5,
+            RecommendationPriority.Medium => 35.0,
+            RecommendationPriority.MediumLow => 17.5,
+            _ => 0.0
+        },
+        _ => priority switch
+        {
+            RecommendationPriority.High => 120.0,
+            RecommendationPriority.MediumHigh => 90.0,
+            RecommendationPriority.Medium => 60.0,
+            RecommendationPriority.MediumLow => 30.0,
+            _ => 0.0
+        }
+    };
+
     private static (string QuotaSummary, string StatusNote, string ShortReason, string DetailReason) BuildReasons(
         TargetLimits target,
         RecommendationPriority priority,
@@ -510,7 +561,9 @@ public static class AiRecommendationService
         string priorityLabel = priority switch
         {
             RecommendationPriority.High => "優先度:高",
+            RecommendationPriority.MediumHigh => "優先度:やや高",
             RecommendationPriority.Medium => "優先度:中",
+            RecommendationPriority.MediumLow => "優先度:やや低",
             _ => "優先度:低"
         };
         string detailReason = $"{shortReason} ({priorityLabel})";
@@ -529,14 +582,19 @@ public static class AiRecommendationService
         _ => (RecommendationSettings.GetDisplayName(key), "")
     };
 
-    private static string GetCompactServiceLabel(AiServiceType serviceType) => serviceType switch
+    /// <summary>
+    /// 右下カードの次点欄用の短縮名。Antigravity は AGY と略し、どの枠かを括弧で添える。
+    /// </summary>
+    private static string GetCompactTargetLabel(RecommendationTargetKey key) => key switch
     {
-        AiServiceType.Gemini => "Antigravity",
-        AiServiceType.Claude => "Claude",
-        AiServiceType.GPT => "GPT",
-        AiServiceType.Grok => "Grok",
-        AiServiceType.Copilot => "Copilot",
-        _ => serviceType.ToString()
+        RecommendationTargetKey.AntigravityGemini => "AGY(Gemini)",
+        RecommendationTargetKey.AntigravityArgon => "AGY(Argon)",
+        RecommendationTargetKey.AntigravityExternal => "AGY(外部)",
+        RecommendationTargetKey.Claude => "Claude",
+        RecommendationTargetKey.GPT => "GPT",
+        RecommendationTargetKey.Grok => "Grok",
+        RecommendationTargetKey.Copilot => "Copilot",
+        _ => RecommendationSettings.GetDisplayName(key)
     };
 
     private static string FormatDaysShort(double days)

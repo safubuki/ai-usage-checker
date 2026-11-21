@@ -46,6 +46,7 @@ public class AiUsageItem : ViewModelBase
     private string _recommendationReason = "";
     private string _recommendationTargetLabel = "";
     private AntigravityCardMode? _recommendedAntigravityMode;
+    private bool _isRecommendationModeActive;
 
     public AiUsageItem()
     {
@@ -396,6 +397,7 @@ public class AiUsageItem : ViewModelBase
         OnPropertyChanged(nameof(CardPrimaryLimit));
         OnPropertyChanged(nameof(CardSecondaryLimit));
         OnPropertyChanged(nameof(CardModeLabel));
+        OnPropertyChanged(nameof(IsRecommendationBadgeVisible));
     }
 
     /// <summary>
@@ -454,15 +456,34 @@ public class AiUsageItem : ViewModelBase
                 OnPropertyChanged(nameof(IsTopRecommended));
                 OnPropertyChanged(nameof(IsRunnerUpRecommended));
                 OnPropertyChanged(nameof(RecommendationBadgeText));
+                OnPropertyChanged(nameof(IsRecommendationBadgeVisible));
                 OnPropertyChanged(nameof(CardToolTipText));
             }
         }
     }
 
     public bool HasRecommendationRank => RecommendationRank > 0;
+
+    /// <summary>
+    /// おすすめモードが有効か (順位の有無に関係なく全カード共通)。
+    /// 有効時は左上の順位バッジとロゴが重ならないよう、全カードの見出しをそろえて少し下げるために使う。
+    /// </summary>
+    public bool IsRecommendationModeActive
+    {
+        get => _isRecommendationModeActive;
+        set => SetProperty(ref _isRecommendationModeActive, value);
+    }
     public bool IsTopRecommended => RecommendationRank == 1;
     public bool IsRunnerUpRecommended => RecommendationRank == 2;
     public string RecommendationBadgeText => RecommendationRank > 0 ? RecommendationRank.ToString() : "";
+
+    /// <summary>
+    /// 順位バッジを表示するか。Antigravity のように表示枠を切り替えられるカードでは、
+    /// 順位の根拠となった枠 (例: Argon) を表示している時だけバッジを出し、他の枠では隠す。
+    /// </summary>
+    public bool IsRecommendationBadgeVisible =>
+        HasRecommendationRank
+        && (RecommendedAntigravityMode == null || RecommendedAntigravityMode == EffectiveCardMode);
 
     /// <summary>
     /// 温存ライン以下に入っているため予備扱いになっているか
@@ -512,7 +533,13 @@ public class AiUsageItem : ViewModelBase
     public AntigravityCardMode? RecommendedAntigravityMode
     {
         get => _recommendedAntigravityMode;
-        set => SetProperty(ref _recommendedAntigravityMode, value);
+        set
+        {
+            if (SetProperty(ref _recommendedAntigravityMode, value))
+            {
+                OnPropertyChanged(nameof(IsRecommendationBadgeVisible));
+            }
+        }
     }
 
     public string CardToolTipText
