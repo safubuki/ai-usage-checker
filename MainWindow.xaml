@@ -264,7 +264,7 @@
                         </ItemsControl>
                     </AdornerDecorator>
 
-                    <!-- 右下スロット専用: 最適AIおすすめパネル (他AIカードより一回り小さい1重パネルで差別化) -->
+                    <!-- 右下スロット専用: 最適AIおすすめパネル (配色はどのAI・どの枠でもシアン系で固定。AI/枠の違いはアイコンとサブバッジで示す) -->
                     <Grid Width="154"
                           Height="122"
                           HorizontalAlignment="Right"
@@ -278,7 +278,7 @@
                                 VerticalAlignment="Center"
                                 Command="{Binding FocusRecommendedItemCommand}"
                                 Cursor="Hand"
-                                ToolTip="クリックでおすすめ1位の詳細を開く（Antigravityはおすすめ枠へ自動切替）">
+                                ToolTip="クリックでおすすめAIの詳細を開く（Antigravityは該当枠へ自動切替）">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="RecSurface"
@@ -305,60 +305,88 @@
 
                                             <!-- 見出し -->
                                             <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,2">
-                                                <TextBlock Text="★" FontSize="9" Foreground="#38BDF8" Margin="0,0,3,0" VerticalAlignment="Center"/>
-                                                <TextBlock Text="今のおすすめ" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="RecStar" Text="★" FontSize="10" Foreground="#38BDF8" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="RecHeader" Text="今のおすすめAI" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" VerticalAlignment="Center"/>
                                             </StackPanel>
 
-                                            <!-- 中央: 1位モデル名・サブ枠・残量と理由 -->
+                                            <!-- 中央: サービスアイコン + 1位モデル名・サブ枠バッジ・残量と理由 -->
                                             <StackPanel Grid.Row="1" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding RecommendedCardTitle}"
-                                                               FontSize="12" FontWeight="Bold" Foreground="#F0F9FF"
+                                                <Grid VerticalAlignment="Center">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <ContentPresenter x:Name="RecommendedLogoPresenter"
+                                                                      Grid.Column="0"
+                                                                      Content="{Binding RecommendedItem}"
+                                                                      ContentTemplate="{StaticResource ServiceLogoTemplate}"
+                                                                      Width="16" Height="16"
+                                                                      Margin="0,0,4,0"
+                                                                      VerticalAlignment="Center"
+                                                                      Visibility="{Binding HasRecommendation, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="{Binding RecommendedCardTitle}"
+                                                               FontSize="12.5" FontWeight="Bold" Foreground="#F0F9FF"
                                                                TextTrimming="CharacterEllipsis"
                                                                VerticalAlignment="Center"/>
-                                                    <Border Background="#0C4A6E" BorderBrush="#38BDF8" BorderThickness="0.7"
-                                                            CornerRadius="3" Padding="3.5,0" Margin="4,0,0,0"
+
+                                                    <Border x:Name="RecSubBadge"
+                                                            Grid.Column="2"
+                                                            Background="#1E3A5F" BorderBrush="#74AFFF" BorderThickness="0.7"
+                                                            CornerRadius="3" Padding="3.5,0" Margin="3,0,0,0"
                                                             VerticalAlignment="Center"
                                                             Visibility="{Binding HasRecommendedSubBadge, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                                        <TextBlock Text="{Binding RecommendedSubBadge}"
-                                                                   FontSize="7.5" FontWeight="Bold" Foreground="#E0F2FE"/>
+                                                        <TextBlock x:Name="RecSubBadgeText"
+                                                                   Text="{Binding RecommendedSubBadge}"
+                                                                   FontSize="8.5" FontWeight="Bold" Foreground="#BFDBFE"/>
                                                     </Border>
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding RecommendedQuotaSummary}"
-                                                           FontSize="9" FontWeight="SemiBold" Foreground="#BAE6FD"
+                                                </Grid>
+                                                <TextBlock x:Name="RecQuotaText"
+                                                           Text="{Binding RecommendedQuotaSummary}"
+                                                           FontSize="10" FontWeight="SemiBold" Foreground="#BAE6FD"
                                                            TextTrimming="CharacterEllipsis"
-                                                           Margin="0,1.5,0,0"/>
+                                                           Margin="0,2,0,0"/>
                                                 <TextBlock Text="{Binding RecommendedStatusNote}"
-                                                           FontSize="8" Foreground="#94A3B8"
+                                                           FontSize="9" Foreground="#A9B5C5"
                                                            TextTrimming="CharacterEllipsis"
                                                            Margin="0,0.5,0,0"/>
                                             </StackPanel>
 
                                             <!-- 下部: 区切り線 ＋ 次点案内 -->
                                             <StackPanel Grid.Row="2" Margin="0,3,0,0">
-                                                <Border Height="1" Background="#1D3E4D" Margin="0,0,0,3"/>
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock Text="次点" FontSize="7.5" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                                                    <TextBlock Text="{Binding RecommendedNextCandidatesText}"
-                                                               FontSize="8" FontWeight="SemiBold" Foreground="#93C5FD"
+                                                <Border x:Name="RecDivider" Height="1" Background="#1D3E4D" Margin="0,0,0,3"/>
+                                                <DockPanel VerticalAlignment="Center" LastChildFill="True">
+                                                    <TextBlock DockPanel.Dock="Left" Text="次点" FontSize="8.5" FontWeight="SemiBold" Foreground="#8391A5" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="RecNextText"
+                                                               Text="{Binding RecommendedNextCandidatesText}"
+                                                               ToolTip="{Binding RecommendedNextCandidatesText}"
+                                                               FontSize="8.5" FontWeight="SemiBold" Foreground="#93C5FD"
                                                                TextTrimming="CharacterEllipsis"
-                                                               MaxWidth="98"
                                                                VerticalAlignment="Center"/>
-                                                </StackPanel>
+                                                </DockPanel>
                                             </StackPanel>
                                         </Grid>
                                     </Border>
                                     <ControlTemplate.Triggers>
+                                        <!-- サブバッジはカード上の表示切替ボタンと同じ配色 (Gemini=青 / Argon=紫 / 外部=茶) -->
+                                        <DataTrigger Binding="{Binding RecommendedSubBadge}" Value="Argon">
+                                            <Setter TargetName="RecSubBadge" Property="Background" Value="#2A1F4D"/>
+                                            <Setter TargetName="RecSubBadge" Property="BorderBrush" Value="#A78BFA"/>
+                                            <Setter TargetName="RecSubBadgeText" Property="Foreground" Value="#DDD6FE"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding RecommendedSubBadge}" Value="外部">
+                                            <Setter TargetName="RecSubBadge" Property="Background" Value="#4A2E1C"/>
+                                            <Setter TargetName="RecSubBadge" Property="BorderBrush" Value="#DE8B59"/>
+                                            <Setter TargetName="RecSubBadgeText" Property="Foreground" Value="#FCD9BD"/>
+                                        </DataTrigger>
+
+                                        <!-- ホバー強調 -->
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="RecSurface" Property="BorderBrush" Value="#38BDF8"/>
-                                            <Setter TargetName="RecSurface" Property="Background">
-                                                <Setter.Value>
-                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                        <GradientStop Color="#142E39" Offset="0.0"/>
-                                                        <GradientStop Color="#10212A" Offset="1.0"/>
-                                                    </LinearGradientBrush>
-                                                </Setter.Value>
-                                            </Setter>
+                                            <Setter TargetName="RecSurface" Property="Opacity" Value="0.96"/>
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>

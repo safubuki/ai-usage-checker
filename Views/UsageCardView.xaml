@@ -13,6 +13,25 @@
         <converters:StatusBadgeTextBrushConverter x:Key="StatusBadgeTextBrushConverter"/>
         <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter"/>
         <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+
+        <!-- 本文左側の制限名・リセット日時の列。おすすめモード有効時は見出しのロゴ (右へ2px) と開始位置をそろえる
+             (右側の円グラフ・パーセント表示は右寄せのため位置は変わらない) -->
+        <Style x:Key="LimitTextColumnStyle" TargetType="StackPanel">
+            <Setter Property="Margin" Value="0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsRecommendationModeActive}" Value="True">
+                    <Setter Property="Margin" Value="2,0,0,0"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SingleLimitTextColumnStyle" TargetType="StackPanel">
+            <Setter Property="Margin" Value="0,0,2,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsRecommendationModeActive}" Value="True">
+                    <Setter Property="Margin" Value="2,0,2,0"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
     <Grid Cursor="Hand">
@@ -39,7 +58,7 @@
                         </Setter.Value>
                     </Setter>
                     <Style.Triggers>
-                        <!-- おすすめ1位: 静かなシアン系アクセント枠＋穏やかな光彩 (点滅なし・枯渇時の黄/赤枠より下位優先) -->
+                        <!-- おすすめ1位: 静かなシアン系アクセント枠＋穏やかな光彩 (どのAI・どの枠でも同じ色で固定) -->
                         <DataTrigger Binding="{Binding IsTopRecommended}" Value="True">
                             <Setter Property="BorderBrush" Value="#38BDF8"/>
                             <Setter Property="BorderThickness" Value="1.4"/>
@@ -112,8 +131,21 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- ヘッダー部: サービス名とCLIステータスバッジ -->
-                <Grid Grid.Row="0" Margin="0,0,0,2">
+                <!-- ヘッダー部: サービス名とCLIステータスバッジ
+                     おすすめモード有効時は、左上の順位バッジとロゴが重ならないよう全カードそろえて右へ2px・下へ3px移し、ロゴの左端・上端からの余白を同じ(11px)にする
+                     (本文左側の制限名も LimitTextColumnStyle で同じく右へ2pxずらし、開始位置をそろえる)
+                     (順位の有無でカードごとに変えると同じ段の見出しの高さがずれるため、モード単位で切り替える) -->
+                <Grid x:Name="CardHeader" Grid.Row="0">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Margin" Value="0,0,0,2"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsRecommendationModeActive}" Value="True">
+                                    <Setter Property="Margin" Value="2,3,0,0"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -152,7 +184,7 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <StackPanel x:Name="PrimaryLimitTextColumn" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource LimitTextColumnStyle}">
                                 <TextBlock Text="{Binding CardPrimaryLimit.Title}" FontSize="10" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="{Binding CardPrimaryLimit.ResetTimeText}" FontSize="9" FontWeight="Medium" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -178,7 +210,7 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <StackPanel x:Name="SecondaryLimitTextColumn" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource LimitTextColumnStyle}">
                                 <TextBlock Text="{Binding CardSecondaryLimit.Title}" FontSize="10" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="{Binding CardSecondaryLimit.ResetTimeText}" FontSize="9" FontWeight="Medium" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -204,7 +236,7 @@
                         </Grid.ColumnDefinitions>
 
                         <!-- 左側: メイン制限名とリセット時間 -->
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,2,0">
+                        <StackPanel x:Name="SingleLimitTextColumn" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource SingleLimitTextColumnStyle}">
                             <TextBlock Text="{Binding CardPrimaryLimit.Title}" FontSize="11" FontWeight="SemiBold" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="{Binding CardPrimaryLimit.ResetTimeText}" FontSize="10" FontWeight="SemiBold" Foreground="#E2E8F0" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
                             <TextBlock Text="{Binding SubTitle}" FontSize="8.5" Foreground="#6B7280" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
@@ -362,7 +394,7 @@
                 CornerRadius="7,0,6,0"
                 Padding="5,0.5"
                 IsHitTestVisible="False"
-                Visibility="{Binding HasRecommendationRank, Converter={StaticResource BooleanToVisibilityConverter}}">
+                Visibility="{Binding IsRecommendationBadgeVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Background" Value="#26312E"/>

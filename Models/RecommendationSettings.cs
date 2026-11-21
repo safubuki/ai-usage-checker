@@ -5,13 +5,29 @@ using System.Linq;
 namespace AIUsageChecker.Models;
 
 /// <summary>
-/// おすすめAI判定における優先度レベル
+/// おすすめAI判定における優先度レベル (5段階: 高 / やや高 / 中 / やや低 / 低)。
+/// settings.json には数値で保存されるため、既存の Low=0 / Medium=1 / High=2 の値は変えずに、
+/// 中間段階を末尾の値で追加している (数値の大小は優先度の高低を表さない)。
 /// </summary>
 public enum RecommendationPriority
 {
     Low = 0,
     Medium = 1,
-    High = 2
+    High = 2,
+    MediumHigh = 3,
+    MediumLow = 4
+}
+
+/// <summary>
+/// 優先度の効き方 (優先度とリセット日の近さのどちらを重く見るか)
+/// </summary>
+public enum RecommendationPriorityWeight
+{
+    /// <summary>強め: 使いたい(優先度の高い)AIから順に使い、使い過ぎ・温存ライン到達時だけ下位へ交代する</summary>
+    Strong = 0,
+
+    /// <summary>控えめ: リセット日の近さも同程度に重視し、各枠を余らせないよう満遍なく使う</summary>
+    Mild = 1
 }
 
 /// <summary>
@@ -53,6 +69,11 @@ public class RecommendationSettings
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
+    /// 優先度の効き方。既定 (および設定ファイルに項目がない旧設定) は「強め」。
+    /// </summary>
+    public RecommendationPriorityWeight PriorityWeight { get; set; } = RecommendationPriorityWeight.Strong;
+
+    /// <summary>
     /// 5時間枠の温存ライン (%)。この残量以下になったら数ターン分の予備として残し、次のAIを優先する。
     /// </summary>
     public int FiveHourReservePercent { get; set; } = 15;
@@ -64,15 +85,20 @@ public class RecommendationSettings
 
     public List<RecommendationTargetConfig> Targets { get; set; } = CreateDefaultTargets();
 
+    /// <summary>
+    /// 初回起動時・「初期設定に戻す」時の既定値。利用者の好みに依存しないよう、すべて「有効・中」から始める。
+    /// (未契約・未ログインのAIは有効でもおすすめ候補にならないため、全有効にしても実害はない)
+    /// (保存済みの settings.json がある場合は EnsureDefaults で既存値が優先され、ここは不足分の補完にだけ使われる)
+    /// </summary>
     public static List<RecommendationTargetConfig> CreateDefaultTargets() =>
     [
-        new() { Key = RecommendationTargetKey.AntigravityGemini, IsEnabled = true, Priority = RecommendationPriority.High },
-        new() { Key = RecommendationTargetKey.AntigravityArgon, IsEnabled = true, Priority = RecommendationPriority.High },
+        new() { Key = RecommendationTargetKey.AntigravityGemini, IsEnabled = true, Priority = RecommendationPriority.Medium },
+        new() { Key = RecommendationTargetKey.AntigravityArgon, IsEnabled = true, Priority = RecommendationPriority.Medium },
         new() { Key = RecommendationTargetKey.AntigravityExternal, IsEnabled = true, Priority = RecommendationPriority.Medium },
-        new() { Key = RecommendationTargetKey.Claude, IsEnabled = true, Priority = RecommendationPriority.High },
+        new() { Key = RecommendationTargetKey.Claude, IsEnabled = true, Priority = RecommendationPriority.Medium },
         new() { Key = RecommendationTargetKey.GPT, IsEnabled = true, Priority = RecommendationPriority.Medium },
-        new() { Key = RecommendationTargetKey.Grok, IsEnabled = true, Priority = RecommendationPriority.Low },
-        new() { Key = RecommendationTargetKey.Copilot, IsEnabled = false, Priority = RecommendationPriority.Low }
+        new() { Key = RecommendationTargetKey.Grok, IsEnabled = true, Priority = RecommendationPriority.Medium },
+        new() { Key = RecommendationTargetKey.Copilot, IsEnabled = true, Priority = RecommendationPriority.Medium }
     ];
 
     /// <summary>

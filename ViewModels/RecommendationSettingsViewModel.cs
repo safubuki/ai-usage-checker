@@ -44,16 +44,25 @@ public class RecommendationTargetItemViewModel : ViewModelBase
             if (_config.Priority == value) return;
             _config.Priority = value;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(IsHighPriority));
-            OnPropertyChanged(nameof(IsMediumPriority));
-            OnPropertyChanged(nameof(IsLowPriority));
+            NotifyPriorityFlags();
             _onChanged();
         }
     }
 
     public bool IsHighPriority => Priority == RecommendationPriority.High;
+    public bool IsMediumHighPriority => Priority == RecommendationPriority.MediumHigh;
     public bool IsMediumPriority => Priority == RecommendationPriority.Medium;
+    public bool IsMediumLowPriority => Priority == RecommendationPriority.MediumLow;
     public bool IsLowPriority => Priority == RecommendationPriority.Low;
+
+    private void NotifyPriorityFlags()
+    {
+        OnPropertyChanged(nameof(IsHighPriority));
+        OnPropertyChanged(nameof(IsMediumHighPriority));
+        OnPropertyChanged(nameof(IsMediumPriority));
+        OnPropertyChanged(nameof(IsMediumLowPriority));
+        OnPropertyChanged(nameof(IsLowPriority));
+    }
 
     public RelayCommand<string> SetPriorityCommand { get; }
 
@@ -69,9 +78,7 @@ public class RecommendationTargetItemViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(IsEnabled));
         OnPropertyChanged(nameof(Priority));
-        OnPropertyChanged(nameof(IsHighPriority));
-        OnPropertyChanged(nameof(IsMediumPriority));
-        OnPropertyChanged(nameof(IsLowPriority));
+        NotifyPriorityFlags();
     }
 }
 
@@ -99,6 +106,13 @@ public class RecommendationSettingsViewModel : ViewModelBase
         DecreaseWeeklyReserveCommand = new RelayCommand(() => WeeklyReservePercent = Math.Max(0, WeeklyReservePercent - 5));
         ResetDefaultsCommand = new RelayCommand(ResetDefaults);
         CloseCommand = new RelayCommand(() => IsOpen = false);
+        SetPriorityWeightCommand = new RelayCommand<string>(name =>
+        {
+            if (Enum.TryParse<RecommendationPriorityWeight>(name, ignoreCase: true, out var parsed))
+            {
+                PriorityWeight = parsed;
+            }
+        });
     }
 
     public ObservableCollection<RecommendationTargetItemViewModel> Targets { get; }
@@ -119,6 +133,35 @@ public class RecommendationSettingsViewModel : ViewModelBase
             OnPropertyChanged();
             NotifyChanged();
         }
+    }
+
+    public RecommendationPriorityWeight PriorityWeight
+    {
+        get => _settings.PriorityWeight;
+        set
+        {
+            if (_settings.PriorityWeight == value) return;
+            _settings.PriorityWeight = value;
+            NotifyPriorityWeightChanged();
+            NotifyChanged();
+        }
+    }
+
+    public bool IsStrongPriorityWeight => PriorityWeight == RecommendationPriorityWeight.Strong;
+    public bool IsMildPriorityWeight => PriorityWeight == RecommendationPriorityWeight.Mild;
+
+    public string PriorityWeightDescription => PriorityWeight == RecommendationPriorityWeight.Mild
+        ? "リセット日の近さも同じくらい考慮し満遍なく使う"
+        : "高いAIから使い、使い過ぎた時だけ次へ交代";
+
+    public RelayCommand<string> SetPriorityWeightCommand { get; }
+
+    private void NotifyPriorityWeightChanged()
+    {
+        OnPropertyChanged(nameof(PriorityWeight));
+        OnPropertyChanged(nameof(IsStrongPriorityWeight));
+        OnPropertyChanged(nameof(IsMildPriorityWeight));
+        OnPropertyChanged(nameof(PriorityWeightDescription));
     }
 
     public int FiveHourReservePercent
@@ -163,6 +206,7 @@ public class RecommendationSettingsViewModel : ViewModelBase
     private void ResetDefaults()
     {
         _settings.IsEnabled = true;
+        _settings.PriorityWeight = RecommendationPriorityWeight.Strong;
         _settings.FiveHourReservePercent = 15;
         _settings.WeeklyReservePercent = 10;
 
@@ -174,6 +218,7 @@ public class RecommendationSettingsViewModel : ViewModelBase
         }
 
         OnPropertyChanged(nameof(IsEnabled));
+        NotifyPriorityWeightChanged();
         OnPropertyChanged(nameof(FiveHourReservePercent));
         OnPropertyChanged(nameof(FiveHourReserveDisplay));
         OnPropertyChanged(nameof(WeeklyReservePercent));
