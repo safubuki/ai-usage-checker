@@ -335,8 +335,8 @@ internal static class CliUpdateNotificationTests
             var root = (FrameworkElement)window.Content;
             void Layout()
             {
-                root.Measure(new Size(498, 334));
-                root.Arrange(new Rect(0, 0, 498, 334));
+                root.Measure(new Size(498, 302));
+                root.Arrange(new Rect(0, 0, 498, 302));
                 root.UpdateLayout();
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
             }
@@ -366,7 +366,7 @@ internal static class CliUpdateNotificationTests
                 .Select(index => Bounds((FrameworkElement)cards.ItemContainerGenerator.ContainerFromIndex(index), root))),
                 "実際のメイン画面で通知がカードの寸法・位置を変えました");
             Check.Equal(498d, window.Width, "アプリの幅を変えないでください");
-            Check.Equal(334d, window.Height, "アプリの高さを変えないでください");
+            Check.Equal(302d, window.Height, "アプリの高さをコンパクトな302に保ってください");
             var noticeBounds = Bounds(notice, root);
             var shadowBounds = noticeBounds;
             shadowBounds.Inflate(0, 4);
@@ -403,7 +403,7 @@ internal static class CliUpdateNotificationTests
             Layout();
             Check.Equal(Visibility.Visible, notice.Visibility, "詳細を閉じた後にCLI更新通知が戻りません");
             Check.Equal(0, settings.AnnouncedCliUpdates.Count, "実際には表示していないウィンドウの通知を既読にしました");
-            var bitmap = new RenderTargetBitmap(498, 334, 96, 96, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -438,7 +438,7 @@ internal static class CliUpdateNotificationTests
                 successBorder.G > successBorder.R && successText.G > successText.R,
                 "すべて成功した更新結果の背景・枠・文字をグリーン系にしてください");
             Check.Equal(noticeBounds, Bounds(notice, root), "更新結果の配色変更で通知の位置・寸法が変わりました");
-            bitmap = new RenderTargetBitmap(498, 334, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -450,12 +450,37 @@ internal static class CliUpdateNotificationTests
             Check.Equal("未契約", claudeBadge.Text, "CLI更新完了後にClaudeのバッジが未契約に戻りません");
             Check.True(Descendants<TextBlock>(claudeCard).Any(text => text.Text == "未契約"),
                 "CLI更新でClaudeの未契約情報が消えました");
-            bitmap = new RenderTargetBitmap(498, 334, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using (var stream = File.Create(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../artifacts/cli-update-main-complete.png"))))
                 encoder.Save(stream);
+
+            // おすすめモードをOFFにしたとき、右下パネルと順位表示が消えてカード配置がそのまま保たれること
+            var recCard = (FrameworkElement)window.FindName("RecommendationCard");
+            var recContainer = (FrameworkElement)VisualTreeHelper.GetParent(recCard);
+            Check.Equal(Visibility.Visible, recContainer.Visibility, "おすすめモードON時に右下パネルが表示されていません");
+            var cardBoundsBeforeOff = Enumerable.Range(0, context.Items.Count)
+                .Select(index => Bounds((FrameworkElement)cards.ItemContainerGenerator.ContainerFromIndex(index), root)).ToArray();
+
+            context.IsRecommendationEnabled = false;
+            Layout();
+            Check.Equal(Visibility.Collapsed, recContainer.Visibility, "おすすめモードOFF時に右下パネルが消えていません");
+            Check.True(cardBoundsBeforeOff.SequenceEqual(Enumerable.Range(0, context.Items.Count)
+                .Select(index => Bounds((FrameworkElement)cards.ItemContainerGenerator.ContainerFromIndex(index), root))),
+                "おすすめモードOFF時に5枚カードの配置が変わりました");
+            bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var stream = File.Create(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../artifacts/main-recommendation-off.png"))))
+                encoder.Save(stream);
+
+            context.IsRecommendationEnabled = true;
+            Layout();
+            Check.Equal(Visibility.Visible, recContainer.Visibility, "おすすめモード再ON時に右下パネルが復活しません");
+
             CheckBadgeAlignment(cardViews[0], root, Layout);
         }
         finally
@@ -521,6 +546,7 @@ internal static class CliUpdateNotificationTests
     {
         private bool _isStartupLoading = true;
         private bool _isDetailOpen;
+        private bool _isRecommendationEnabled = true;
         public CliUpdateNotificationViewModel CliUpdates { get; }
         public RelayCommand ShowCliUpdateNotificationCommand { get; }
         public System.Collections.ObjectModel.ObservableCollection<AiUsageItem> Items { get; } =
@@ -530,6 +556,17 @@ internal static class CliUpdateNotificationTests
         public bool IsDocked => false;
         public bool IsAlwaysOnTop => false;
         public string StatusText => "準備完了";
+        public bool IsRecommendationEnabled { get => _isRecommendationEnabled; set => SetProperty(ref _isRecommendationEnabled, value); }
+        public string RecommendedHeadline => "Antigravity (Gemini)";
+        public string RecommendedReason => "5h 85% / 週次 92%・残4.0日";
+        public string RecommendedRunnerUpText => "次点: Claude";
+        public string RecommendedCardTitle => "Antigravity";
+        public string RecommendedSubBadge => "Gemini";
+        public bool HasRecommendedSubBadge => true;
+        public string RecommendedQuotaSummary => "5h 85% / 週次 92%";
+        public string RecommendedStatusNote => "残4.0日・バランス良好";
+        public string RecommendedNextCandidatesText => "2. Claude  /  3. GPT";
+        public RecommendationSettingsViewModel RecommendationSettingsVm { get; } = new(new RecommendationSettings(), () => { });
         public MainWindowContext(CliUpdateNotificationViewModel notification)
         {
             CliUpdates = notification;

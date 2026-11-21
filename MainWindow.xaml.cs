@@ -46,8 +46,11 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
     }
 
+    private const double NormalWindowHeight = 302;
+
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        Height = NormalWindowHeight;
         PlaceAtBottomRightOfRememberedMonitor();
 
         // 最前面の初期適用
@@ -109,7 +112,7 @@ public partial class MainWindow : Window
             else
             {
                 this.Width = 498;
-                this.Height = 334;
+                this.Height = NormalWindowHeight;
 
                 if (!double.IsNaN(_normalLeft) && !double.IsNaN(_normalTop))
                 {
@@ -119,7 +122,7 @@ public partial class MainWindow : Window
                 else
                 {
                     this.Left = Math.Max(workArea.Left, workArea.Right - 498 - 24);
-                    this.Top = Math.Max(workArea.Top, workArea.Bottom - 334 - 24);
+                    this.Top = Math.Max(workArea.Top, workArea.Bottom - NormalWindowHeight - 24);
                 }
             }
         }
@@ -199,6 +202,11 @@ public partial class MainWindow : Window
         _viewModel.CloseDetail();
     }
 
+    private void SettingsBackdrop_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _viewModel.RecommendationSettingsVm.IsOpen = false;
+    }
+
     private void CloseButton_Click(object sender, RoutedEventArgs e)
     {
         Close();
@@ -225,7 +233,7 @@ public partial class MainWindow : Window
     private void PlaceAtBottomRight(Rect workArea)
     {
         double width = Width > 0 ? Width : 498;
-        double height = Height > 0 ? Height : 334;
+        double height = Height > 0 ? Height : NormalWindowHeight;
         _suppressMonitorRemember = true;
         try
         {
@@ -251,7 +259,7 @@ public partial class MainWindow : Window
         }
 
         double width = Width > 0 ? Width : 498;
-        double height = Height > 0 ? Height : 334;
+        double height = Height > 0 ? Height : NormalWindowHeight;
         int widthPx = Math.Max(1, (int)Math.Round(width * dpiX / 96.0));
         int heightPx = Math.Max(1, (int)Math.Round(height * dpiY / 96.0));
         int marginX = (int)Math.Round(24 * dpiX / 96.0);

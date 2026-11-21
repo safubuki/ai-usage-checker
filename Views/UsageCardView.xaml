@@ -19,8 +19,8 @@
         <!-- ベースカード枠 -->
         <Border x:Name="CardBase"
                 CornerRadius="8" 
-                Padding="8,9"
-                MinHeight="136">
+                Padding="8,7"
+                MinHeight="122">
             <Border.Style>
                 <Style TargetType="Border">
                     <!-- デフォルトスタイル (ローカル値ではなくSetterで定義することでTriggersによる上書きを保証) -->
@@ -39,6 +39,25 @@
                         </Setter.Value>
                     </Setter>
                     <Style.Triggers>
+                        <!-- おすすめ1位: 静かなシアン系アクセント枠＋穏やかな光彩 (点滅なし・枯渇時の黄/赤枠より下位優先) -->
+                        <DataTrigger Binding="{Binding IsTopRecommended}" Value="True">
+                            <Setter Property="BorderBrush" Value="#38BDF8"/>
+                            <Setter Property="BorderThickness" Value="1.4"/>
+                            <Setter Property="Background">
+                                <Setter.Value>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#1B2A30" Offset="0.0"/>
+                                        <GradientStop Color="#1B2324" Offset="1.0"/>
+                                    </LinearGradientBrush>
+                                </Setter.Value>
+                            </Setter>
+                            <Setter Property="Effect">
+                                <Setter.Value>
+                                    <DropShadowEffect Color="#0EA5E9" BlurRadius="10" ShadowDepth="0" Opacity="0.45"/>
+                                </Setter.Value>
+                            </Setter>
+                        </DataTrigger>
+
                         <!-- マウスホバー -->
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter Property="BorderBrush" Value="#22C55E"/>
@@ -94,7 +113,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- ヘッダー部: サービス名とCLIステータスバッジ -->
-                <Grid Grid.Row="0" Margin="0,0,0,4">
+                <Grid Grid.Row="0" Margin="0,0,0,2">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -121,13 +140,13 @@
                 </Grid>
 
                 <!-- 中央部: 利用制限表示 -->
-                <Grid Grid.Row="1" VerticalAlignment="Center" Margin="0,2">
+                <Grid Grid.Row="1" VerticalAlignment="Center" Margin="0,1">
                     <!-- パターンA: 2重制限表示 (5時間制限 ＋ 週次制限の両方がある場合)
                          Antigravity カードでは下部の切替ボタンにより Gemini枠 / 外部モデル枠 に切り替わる -->
                     <StackPanel Visibility="{Binding CardSecondaryLimit, Converter={StaticResource NullToVisibilityConverter}}" 
                                 VerticalAlignment="Center">
                         <!-- 1段目: 5時間制限 -->
-                        <Grid Margin="0,0,0,2">
+                        <Grid Margin="0,0,0,1">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -150,10 +169,10 @@
                         </Grid>
 
                         <!-- 区切り線 -->
-                        <Border Height="1" Background="#26342E" Margin="0,1,0,2"/>
+                        <Border Height="1" Background="#26342E" Margin="0,1,0,1"/>
 
                         <!-- 2段目: 週次制限 -->
-                        <Grid Margin="0,1,0,0">
+                        <Grid Margin="0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -208,7 +227,7 @@
                 </Grid>
 
                 <!-- 下部: 移動ボタン (並び替え用) -->
-                <Grid Grid.Row="2" Margin="0,4,0,0">
+                <Grid Grid.Row="2" Margin="0,2,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -246,7 +265,7 @@
                         </TextBlock.Style>
                     </TextBlock>
 
-                    <!-- モデル切替枠がある場合 (Antigravity): [Argon ⇄ / Gemini ⇄ / 外部 ⇄] 切替ピル + 詳細 ↗
+                    <!-- モデル切替枠がある場合 (Antigravity): [Gemini ⇄ / Argon ⇄ / 外部 ⇄] 切替ピル + 詳細 ↗
                          Button は ButtonBase 派生のため、押してもカードの詳細表示・ドラッグは発生しない -->
                     <StackPanel Grid.Column="1" 
                                 Orientation="Horizontal" 
@@ -257,7 +276,7 @@
                                 Command="{Binding CycleCardModeCommand}"
                                 Cursor="Hand"
                                 Margin="0,0,4,0"
-                                ToolTip="表示切替: Gemini 4 Argon → Gemini → Claude &amp; GPT">
+                                ToolTip="表示切替: Gemini → Gemini 4 Argon → Claude &amp; GPT">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="Pill"
@@ -334,6 +353,53 @@
                             ToolTip="右に移動"/>
                 </Grid>
             </Grid>
+        </Border>
+
+        <!-- おすすめ順位コーナーバッジ (案A: カード寸法を変えず左上にコンパクト表示) -->
+        <Border x:Name="RecommendationRankBadge"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                CornerRadius="7,0,6,0"
+                Padding="5,0.5"
+                IsHitTestVisible="False"
+                Visibility="{Binding HasRecommendationRank, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="#26312E"/>
+                    <Setter Property="BorderBrush" Value="#3B4D47"/>
+                    <Setter Property="BorderThickness" Value="0,0,0.8,0.8"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsRunnerUpRecommended}" Value="True">
+                            <Setter Property="Background" Value="#163547"/>
+                            <Setter Property="BorderBrush" Value="#38BDF8"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsTopRecommended}" Value="True">
+                            <Setter Property="Background" Value="#0284C7"/>
+                            <Setter Property="BorderBrush" Value="#7DD3FC"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <TextBlock x:Name="RecommendationRankText"
+                       Text="{Binding RecommendationBadgeText}"
+                       FontSize="8.5"
+                       FontWeight="Bold"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="#CBD5E1"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsRunnerUpRecommended}" Value="True">
+                                <Setter Property="Foreground" Value="#BAE6FD"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsTopRecommended}" Value="True">
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
         </Border>
 
         <!-- 要望3: 0%から100%回復時のグリーンホタル点滅（Breathe Glow）オーバーレイ -->

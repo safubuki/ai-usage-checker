@@ -12,6 +12,7 @@ public class UsageLimitInfo : ViewModelBase
     private string _unit = "%";
     private string _segmentColor = "#3F9F75";
     private string _resetTimeText = "";
+    private DateTime? _resetAt;
     private bool _isWarning;
     private bool _isCritical;
 
@@ -87,6 +88,15 @@ public class UsageLimitInfo : ViewModelBase
     {
         get => _resetTimeText;
         set => SetProperty(ref _resetTimeText, value);
+    }
+
+    /// <summary>
+    /// 次回リセットの正確なローカル日時（おすすめAIのペース配分計算用）
+    /// </summary>
+    public DateTime? ResetAt
+    {
+        get => _resetAt;
+        set => SetProperty(ref _resetAt, value);
     }
 
     public bool IsWarning

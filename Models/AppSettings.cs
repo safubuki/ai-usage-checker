@@ -21,4 +21,5 @@ public class AppSettings
     public int AutoRefreshMinutes { get; set; } = 5;
     public bool IsDocked { get; set; } = false;
     public HashSet<string> AnnouncedCliUpdates { get; set; } = new();
+    public RecommendationSettings Recommendation { get; set; } = new();
 }

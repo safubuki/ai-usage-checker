@@ -57,7 +57,7 @@
             BorderThickness="1.5" 
             CornerRadius="10" 
             Padding="12,10"
-            MaxHeight="310"
+            MaxHeight="282"
             Width="468">
         <Border.Effect>
             <DropShadowEffect BlurRadius="20" ShadowDepth="4" Opacity="0.6" Color="#000000"/>
@@ -156,7 +156,7 @@
                                        FontSize="9.5" Foreground="#93C5FD" Margin="0,0,0,4"
                                        TextWrapping="Wrap"/>
 
-                            <!-- モデルグループごとの枠表示 (Antigravity: Gemini 4 Argon / Gemini Model / Claude & GPT Model) -->
+                            <!-- モデルグループごとの枠表示 (Antigravity: Gemini Model / Gemini 4 Argon / Claude & GPT Model) -->
                             <ItemsControl x:Name="GroupedLimitsItemsControl"
                                           ItemsSource="{Binding SelectedItem.LimitGroups}"
                                           Visibility="{Binding SelectedItem.HasLimitGroups, Converter={StaticResource BooleanToVisibilityConverter}}">
