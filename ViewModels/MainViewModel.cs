@@ -33,6 +33,7 @@ public class MainViewModel : ViewModelBase
     private int _visibleErrorCount;
     private bool _isStartupLoading = true;
     private DateTime _lastCliStatusRefreshUtc = DateTime.MinValue;
+    private RecommendationSummary _recommendationSummary = new();
 
     public bool IsStartupLoading
     {
@@ -107,6 +108,45 @@ public class MainViewModel : ViewModelBase
 
     public AppSettings Settings => _settings;
     public CliUpdateNotificationViewModel CliUpdates { get; }
+    public RecommendationSettingsViewModel RecommendationSettingsVm { get; }
+
+    public RecommendationSummary RecommendationSummary
+    {
+        get => _recommendationSummary;
+        private set
+        {
+            if (SetProperty(ref _recommendationSummary, value))
+            {
+                OnPropertyChanged(nameof(IsRecommendationEnabled));
+                OnPropertyChanged(nameof(RecommendationToggleMenuHeader));
+                OnPropertyChanged(nameof(HasRecommendation));
+                OnPropertyChanged(nameof(RecommendedHeadline));
+                OnPropertyChanged(nameof(RecommendedReason));
+                OnPropertyChanged(nameof(RecommendedRunnerUpText));
+                OnPropertyChanged(nameof(RecommendedCardTitle));
+                OnPropertyChanged(nameof(RecommendedSubBadge));
+                OnPropertyChanged(nameof(HasRecommendedSubBadge));
+                OnPropertyChanged(nameof(RecommendedQuotaSummary));
+                OnPropertyChanged(nameof(RecommendedStatusNote));
+                OnPropertyChanged(nameof(RecommendedNextCandidatesText));
+            }
+        }
+    }
+
+    public bool IsRecommendationEnabled => _settings.Recommendation.IsEnabled;
+    public string RecommendationToggleMenuHeader => IsRecommendationEnabled
+        ? "おすすめモードをオフにする"
+        : "おすすめモードをオンにする";
+    public bool HasRecommendation => RecommendationSummary.HasRecommendation;
+    public string RecommendedHeadline => RecommendationSummary.BannerHeadline;
+    public string RecommendedReason => RecommendationSummary.BannerReason;
+    public string RecommendedRunnerUpText => RecommendationSummary.RunnerUpText;
+    public string RecommendedCardTitle => RecommendationSummary.TopCardTitle;
+    public string RecommendedSubBadge => RecommendationSummary.TopSubBadge;
+    public bool HasRecommendedSubBadge => !string.IsNullOrEmpty(RecommendationSummary.TopSubBadge);
+    public string RecommendedQuotaSummary => RecommendationSummary.TopQuotaSummary;
+    public string RecommendedStatusNote => RecommendationSummary.TopStatusNote;
+    public string RecommendedNextCandidatesText => RecommendationSummary.NextCandidatesText;
 
     public void SaveDockedTop(double top)
     {
@@ -158,6 +198,10 @@ public class MainViewModel : ViewModelBase
     public RelayCommand ShowFilteredLogsCommand { get; }
     public RelayCommand ShowAllLogsCommand { get; }
     public RelayCommand ClearLogsCommand { get; }
+    public RelayCommand OpenRecommendationSettingsCommand { get; }
+    public RelayCommand CloseRecommendationSettingsCommand { get; }
+    public RelayCommand ToggleRecommendationEnabledCommand { get; }
+    public RelayCommand FocusRecommendedItemCommand { get; }
 
     public MainViewModel()
     {
@@ -169,12 +213,20 @@ public class MainViewModel : ViewModelBase
         _usageFetcher.LogOutputReceived += AddLog;
 
         _settings = _settingsService.LoadSettings();
+        _settings.Recommendation ??= new RecommendationSettings();
+        _settings.Recommendation.EnsureDefaults();
         _isAlwaysOnTop = _settings.IsAlwaysOnTop;
         _isDocked = false; // 起動時は常にメイン画面を表示
 
         CliUpdates = new CliUpdateNotificationViewModel(_settings,
             () => _settingsService.SaveSettings(_settings), UpdateCliAndRefreshUsageAsync,
             () => !IsRefreshing && !_isItemOperationRunning, text => StatusText = text);
+
+        RecommendationSettingsVm = new RecommendationSettingsViewModel(_settings.Recommendation, () =>
+        {
+            _settingsService.SaveSettings(_settings);
+            UpdateRecommendations();
+        });
 
         // コマンド初期化
         RefreshAllCommand = new RelayCommand(async () => await RefreshAllAsync(),
@@ -249,6 +301,17 @@ public class MainViewModel : ViewModelBase
             UpdateVisibleLogs();
         });
         ClearLogsCommand = new RelayCommand(ClearLogs);
+        OpenRecommendationSettingsCommand = new RelayCommand(() =>
+        {
+            CloseDetail();
+            RecommendationSettingsVm.IsOpen = true;
+        });
+        CloseRecommendationSettingsCommand = new RelayCommand(() => RecommendationSettingsVm.IsOpen = false);
+        ToggleRecommendationEnabledCommand = new RelayCommand(() =>
+        {
+            RecommendationSettingsVm.IsEnabled = !RecommendationSettingsVm.IsEnabled;
+        });
+        FocusRecommendedItemCommand = new RelayCommand(FocusRecommendedItem);
 
         // 自動更新タイマー (5分ごと: バックグラウンドでサイレント更新)
         _autoRefreshTimer = new DispatcherTimer
@@ -269,6 +332,7 @@ public class MainViewModel : ViewModelBase
     public void OpenDetail(AiUsageItem item)
     {
         if (item == null) return;
+        RecommendationSettingsVm.IsOpen = false;
         item.DismissGlow();
         SelectedItem = item;
         IsShowAllLogs = false; // 詳細を開くときはそのサービス専用ログを初期表示
@@ -280,6 +344,26 @@ public class MainViewModel : ViewModelBase
     {
         IsDetailOpen = false;
         SelectedItem = null;
+    }
+
+    public void UpdateRecommendations()
+    {
+        RecommendationSummary = AiRecommendationService.EvaluateAndApply(Items, _settings.Recommendation);
+    }
+
+    private void FocusRecommendedItem()
+    {
+        var top = RecommendationSummary.TopCandidate;
+        if (top == null) return;
+
+        var targetItem = Items.FirstOrDefault(x => x.ServiceType == top.ServiceType);
+        if (targetItem == null) return;
+
+        if (targetItem.ServiceType == AiServiceType.Gemini && top.AntigravityMode.HasValue)
+        {
+            targetItem.CardMode = top.AntigravityMode.Value;
+        }
+        OpenDetail(targetItem);
     }
 
     private void AddLog(string log)
@@ -486,6 +570,7 @@ public class MainViewModel : ViewModelBase
                 }
             }
 
+            UpdateRecommendations();
             StatusText = $"同期完了: {DateTime.Now:HH:mm:ss}";
         }
         catch (Exception ex)
@@ -545,6 +630,7 @@ public class MainViewModel : ViewModelBase
         {
             current.CliInfo.IsBusy = false;
             _isItemOperationRunning = false;
+            UpdateRecommendations();
             CliUpdates.Refresh(Items);
             System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         }
@@ -585,6 +671,7 @@ public class MainViewModel : ViewModelBase
     {
         _settings.DisplayOrder = Items.Select(x => x.DisplayName).ToList();
         _settingsService.SaveSettings(_settings);
+        UpdateRecommendations();
     }
 }
 

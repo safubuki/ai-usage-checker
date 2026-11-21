@@ -5,8 +5,8 @@ namespace AIUsageChecker.Models;
 
 public enum AntigravityCardMode
 {
-    Argon = 0,
-    Gemini = 1,
+    Gemini = 0,
+    Argon = 1,
     External = 2
 }
 
@@ -39,8 +39,13 @@ public class AiUsageItem : ViewModelBase
     private UsageLimitInfo? _externalFiveHourLimit;
     private UsageLimitInfo? _externalWeeklyLimit;
     private bool _hasExternalLimits;
-    private AntigravityCardMode _cardMode = AntigravityCardMode.Argon;
+    private AntigravityCardMode _cardMode = AntigravityCardMode.Gemini;
     private RelayCommand? _cycleCardModeCommand;
+    private int _recommendationRank;
+    private bool _isRecommendationReserveZone;
+    private string _recommendationReason = "";
+    private string _recommendationTargetLabel = "";
+    private AntigravityCardMode? _recommendedAntigravityMode;
 
     public AiUsageItem()
     {
@@ -230,14 +235,14 @@ public class AiUsageItem : ViewModelBase
     }
 
     /// <summary>
-    /// 詳細画面でモデルグループごとに枠で囲んで表示するためのコレクション (Gemini 4 Argon / Gemini Model / Claude &amp; GPT Model 等)。
+    /// 詳細画面でモデルグループごとに枠で囲んで表示するためのコレクション (Gemini Model / Gemini 4 Argon / Claude &amp; GPT Model 等)。
     /// </summary>
     public ObservableCollection<UsageLimitGroup> LimitGroups => _limitGroups;
 
     public bool HasLimitGroups => _limitGroups.Count > 0;
 
     /// <summary>
-    /// Gemini 4 Argon の週次制限枠。Antigravityカードの既定(1枠)表示および詳細表示で使用する。
+    /// Gemini 4 Argon の週次制限枠。Antigravityカードの2番目の切替表示および詳細表示で使用する。
     /// </summary>
     public UsageLimitInfo? ArgonLimit
     {
@@ -301,7 +306,7 @@ public class AiUsageItem : ViewModelBase
     public bool HasCardModeSwitch => HasArgonLimit || HasExternalLimits;
 
     /// <summary>
-    /// カードで選択されている表示モード (既定: Argon -> Gemini -> External の順で切替)。
+    /// カードで選択されている表示モード (既定: Gemini -> Argon -> External の順で切替)。
     /// </summary>
     public AntigravityCardMode CardMode
     {
@@ -321,10 +326,10 @@ public class AiUsageItem : ViewModelBase
     /// </summary>
     public AntigravityCardMode EffectiveCardMode => _cardMode switch
     {
+        AntigravityCardMode.Gemini => AntigravityCardMode.Gemini,
         AntigravityCardMode.Argon when HasArgonLimit => AntigravityCardMode.Argon,
         AntigravityCardMode.External when HasExternalLimits => AntigravityCardMode.External,
-        AntigravityCardMode.Gemini => AntigravityCardMode.Gemini,
-        _ => HasArgonLimit ? AntigravityCardMode.Argon : AntigravityCardMode.Gemini
+        _ => AntigravityCardMode.Gemini
     };
 
     /// <summary>
@@ -335,19 +340,21 @@ public class AiUsageItem : ViewModelBase
         get => EffectiveCardMode == AntigravityCardMode.External;
         set => CardMode = value
             ? AntigravityCardMode.External
-            : (HasArgonLimit ? AntigravityCardMode.Argon : AntigravityCardMode.Gemini);
+            : AntigravityCardMode.Gemini;
     }
 
     public RelayCommand CycleCardModeCommand => _cycleCardModeCommand ??= new RelayCommand(CycleCardMode);
 
     /// <summary>
-    /// Gemini 4 Argon -> Gemini (5h+週次) -> Claude &amp; GPT (5h+週次) の順で表示対象を切り替える。
+    /// Gemini (5h+週次) -> Gemini 4 Argon -> Claude &amp; GPT (5h+週次) の順で表示対象を切り替える。
     /// </summary>
     public void CycleCardMode()
     {
-        var modes = new System.Collections.Generic.List<AntigravityCardMode>();
+        var modes = new System.Collections.Generic.List<AntigravityCardMode>
+        {
+            AntigravityCardMode.Gemini
+        };
         if (HasArgonLimit) modes.Add(AntigravityCardMode.Argon);
-        modes.Add(AntigravityCardMode.Gemini);
         if (HasExternalLimits) modes.Add(AntigravityCardMode.External);
 
         if (modes.Count <= 1) return;
@@ -432,6 +439,106 @@ public class AiUsageItem : ViewModelBase
     /// リセット権（リセットチケット）機能をサポートしているプロバイダかどうか (GPT/Codex等)
     /// </summary>
     public bool SupportsResetCredits => ServiceType == AiServiceType.GPT;
+
+    /// <summary>
+    /// おすすめ順位 (1=最優先おすすめ, 2=次点, 0=対象外または利用不可)
+    /// </summary>
+    public int RecommendationRank
+    {
+        get => _recommendationRank;
+        set
+        {
+            if (SetProperty(ref _recommendationRank, value))
+            {
+                OnPropertyChanged(nameof(HasRecommendationRank));
+                OnPropertyChanged(nameof(IsTopRecommended));
+                OnPropertyChanged(nameof(IsRunnerUpRecommended));
+                OnPropertyChanged(nameof(RecommendationBadgeText));
+                OnPropertyChanged(nameof(CardToolTipText));
+            }
+        }
+    }
+
+    public bool HasRecommendationRank => RecommendationRank > 0;
+    public bool IsTopRecommended => RecommendationRank == 1;
+    public bool IsRunnerUpRecommended => RecommendationRank == 2;
+    public string RecommendationBadgeText => RecommendationRank > 0 ? RecommendationRank.ToString() : "";
+
+    /// <summary>
+    /// 温存ライン以下に入っているため予備扱いになっているか
+    /// </summary>
+    public bool IsRecommendationReserveZone
+    {
+        get => _isRecommendationReserveZone;
+        set
+        {
+            if (SetProperty(ref _isRecommendationReserveZone, value))
+            {
+                OnPropertyChanged(nameof(CardToolTipText));
+            }
+        }
+    }
+
+    /// <summary>
+    /// おすすめ判定の理由テキスト（ツールチップ・案内用）
+    /// </summary>
+    public string RecommendationReason
+    {
+        get => _recommendationReason;
+        set
+        {
+            if (SetProperty(ref _recommendationReason, value))
+            {
+                OnPropertyChanged(nameof(CardToolTipText));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Antigravity 等の場合におすすめ対象となった具体モデル枠名
+    /// </summary>
+    public string RecommendationTargetLabel
+    {
+        get => _recommendationTargetLabel;
+        set
+        {
+            if (SetProperty(ref _recommendationTargetLabel, value))
+            {
+                OnPropertyChanged(nameof(CardToolTipText));
+            }
+        }
+    }
+
+    public AntigravityCardMode? RecommendedAntigravityMode
+    {
+        get => _recommendedAntigravityMode;
+        set => SetProperty(ref _recommendedAntigravityMode, value);
+    }
+
+    public string CardToolTipText
+    {
+        get
+        {
+            const string baseHint = "クリックで詳細表示 / ドラッグで並べ替え";
+            if (!HasRecommendationRank || string.IsNullOrWhiteSpace(RecommendationReason))
+            {
+                return baseHint;
+            }
+            var prefix = IsTopRecommended
+                ? $"★ おすすめ 1位 ({RecommendationTargetLabel})"
+                : $"おすすめ {RecommendationRank}位 ({RecommendationTargetLabel})";
+            return $"{prefix}\n{RecommendationReason}\n\n{baseHint}";
+        }
+    }
+
+    public void ClearRecommendation()
+    {
+        RecommendationRank = 0;
+        IsRecommendationReserveZone = false;
+        RecommendationReason = "";
+        RecommendationTargetLabel = "";
+        RecommendedAntigravityMode = null;
+    }
 
     public int DisplayOrder
     {

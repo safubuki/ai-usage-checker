@@ -24,9 +24,11 @@ public class ClaudeQuotaData
     public bool HasFiveHourLimit { get; set; }
     public double FiveHourRemainingPercent { get; set; }
     public string FiveHourResetText { get; set; } = "";
+    public DateTime? FiveHourResetAt { get; set; }
     public bool HasWeeklyLimit { get; set; }
     public double WeeklyRemainingPercent { get; set; }
     public string WeeklyResetText { get; set; } = "";
+    public DateTime? WeeklyResetAt { get; set; }
     public string StatusMessage { get; set; } = "";
 
     // 利用量APIで取得できず、~/.claude.json に Claude Code が保存した値を使った場合
@@ -252,9 +254,17 @@ public class ClaudeQuotaClient
             result.HasFiveHourLimit = true;
 
             // 5時間枠は使い始めた時点で開始するため、未使用の間はリセット時刻がない。
-            result.FiveHourResetText = fhElem.TryGetProperty("resets_at", out var rAt) && rAt.ValueKind == JsonValueKind.String
-                ? ResetTimeFormatter.Format(rAt.GetString(), localNow)
-                : "未使用";
+            if (fhElem.TryGetProperty("resets_at", out var rAt) && rAt.ValueKind == JsonValueKind.String)
+            {
+                var raw = rAt.GetString();
+                result.FiveHourResetAt = ResetTimeFormatter.TryParseLocalDateTime(raw);
+                result.FiveHourResetText = ResetTimeFormatter.Format(raw, localNow);
+            }
+            else
+            {
+                result.FiveHourResetAt = null;
+                result.FiveHourResetText = "未使用";
+            }
         }
 
         // seven_day (週次制限)
@@ -266,7 +276,9 @@ public class ClaudeQuotaClient
 
             if (sdElem.TryGetProperty("resets_at", out var rAt) && rAt.ValueKind == JsonValueKind.String)
             {
-                result.WeeklyResetText = ResetTimeFormatter.Format(rAt.GetString(), localNow);
+                var raw = rAt.GetString();
+                result.WeeklyResetAt = ResetTimeFormatter.TryParseLocalDateTime(raw);
+                result.WeeklyResetText = ResetTimeFormatter.Format(raw, localNow);
             }
         }
     }

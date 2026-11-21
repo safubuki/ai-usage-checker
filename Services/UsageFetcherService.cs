@@ -415,6 +415,7 @@ public class UsageFetcherService
         limit.RemainingPercent = 0.0;
         limit.CustomDisplayPercentText = "--";
         limit.ResetTimeText = "再試行待ち";
+        limit.ResetAt = null;
     }
 
     public async Task FetchUsageAsync(AiUsageItem item)
@@ -443,6 +444,7 @@ public class UsageFetcherService
                 item.PrimaryLimit.LimitDescription = "5h limit (直近5時間ローリング)";
                 item.PrimaryLimit.RemainingPercent = _lastCodexData.FiveHourRemainingPercent;
                 item.PrimaryLimit.ResetTimeText = _lastCodexData.FiveHourResetText;
+                item.PrimaryLimit.ResetAt = _lastCodexData.FiveHourResetAt;
                 item.PrimaryLimit.CustomDisplayPercentText = null;
 
                 if (item.SecondaryLimit == null) item.SecondaryLimit = new UsageLimitInfo();
@@ -450,6 +452,7 @@ public class UsageFetcherService
                 item.SecondaryLimit.LimitDescription = "Weekly limit (7日間上限)";
                 item.SecondaryLimit.RemainingPercent = _lastCodexData.WeeklyRemainingPercent;
                 item.SecondaryLimit.ResetTimeText = _lastCodexData.WeeklyResetText;
+                item.SecondaryLimit.ResetAt = _lastCodexData.WeeklyResetAt;
                 item.SecondaryLimit.CustomDisplayPercentText = null;
 
                 item.AllLimits.Add(item.PrimaryLimit);
@@ -462,6 +465,7 @@ public class UsageFetcherService
                 item.PrimaryLimit.LimitDescription = $"Weekly limit ({_lastCodexData.PlanType.ToUpper()}プラン上限)";
                 item.PrimaryLimit.RemainingPercent = _lastCodexData.WeeklyRemainingPercent;
                 item.PrimaryLimit.ResetTimeText = _lastCodexData.WeeklyResetText;
+                item.PrimaryLimit.ResetAt = _lastCodexData.WeeklyResetAt;
                 item.PrimaryLimit.CustomDisplayPercentText = null;
 
                 item.SecondaryLimit = null; // 単一枠表示に自動切り替え
@@ -475,6 +479,7 @@ public class UsageFetcherService
                 item.PrimaryLimit.LimitDescription = "5h limit (ローリング制限)";
                 item.PrimaryLimit.RemainingPercent = _lastCodexData.FiveHourRemainingPercent;
                 item.PrimaryLimit.ResetTimeText = _lastCodexData.FiveHourResetText;
+                item.PrimaryLimit.ResetAt = _lastCodexData.FiveHourResetAt;
                 item.PrimaryLimit.CustomDisplayPercentText = null;
 
                 item.SecondaryLimit = null; // 単一枠表示に自動切り替え
@@ -488,6 +493,7 @@ public class UsageFetcherService
                 item.PrimaryLimit.LimitDescription = $"{_lastCodexData.PlanType.ToUpper()} 利用制限";
                 item.PrimaryLimit.RemainingPercent = _lastCodexData.WeeklyRemainingPercent > 0 ? _lastCodexData.WeeklyRemainingPercent : 100.0;
                 item.PrimaryLimit.ResetTimeText = !string.IsNullOrEmpty(_lastCodexData.WeeklyResetText) ? _lastCodexData.WeeklyResetText : "利用可能";
+                item.PrimaryLimit.ResetAt = _lastCodexData.WeeklyResetAt;
                 item.SecondaryLimit = null;
                 item.AllLimits.Add(item.PrimaryLimit);
             }
@@ -500,7 +506,8 @@ public class UsageFetcherService
                     Title = "予備週次枠",
                     LimitDescription = "gpt-reserve Weekly limit (予備枠)",
                     RemainingPercent = _lastCodexData.ReserveRemainingPercent,
-                    ResetTimeText = _lastCodexData.ReserveResetText
+                    ResetTimeText = _lastCodexData.ReserveResetText,
+                    ResetAt = _lastCodexData.ReserveResetAt
                 });
             }
 
@@ -576,6 +583,7 @@ public class UsageFetcherService
                 item.PrimaryLimit.LimitDescription = "5-hour session limit (5時間枠)";
                 item.PrimaryLimit.RemainingPercent = _lastClaudeData.FiveHourRemainingPercent;
                 item.PrimaryLimit.ResetTimeText = _lastClaudeData.FiveHourResetText;
+                item.PrimaryLimit.ResetAt = _lastClaudeData.FiveHourResetAt;
                 item.PrimaryLimit.CustomDisplayPercentText = null;
 
                 if (item.SecondaryLimit == null) item.SecondaryLimit = new UsageLimitInfo();
@@ -583,6 +591,7 @@ public class UsageFetcherService
                 item.SecondaryLimit.LimitDescription = "Weekly limit (7日間枠)";
                 item.SecondaryLimit.RemainingPercent = _lastClaudeData.WeeklyRemainingPercent;
                 item.SecondaryLimit.ResetTimeText = _lastClaudeData.WeeklyResetText;
+                item.SecondaryLimit.ResetAt = _lastClaudeData.WeeklyResetAt;
                 item.SecondaryLimit.CustomDisplayPercentText = null;
 
                 item.AllLimits.Add(item.PrimaryLimit);
@@ -596,6 +605,7 @@ public class UsageFetcherService
                 item.PrimaryLimit.LimitDescription = "Weekly limit";
                 item.PrimaryLimit.RemainingPercent = _lastClaudeData.WeeklyRemainingPercent;
                 item.PrimaryLimit.ResetTimeText = _lastClaudeData.WeeklyResetText;
+                item.PrimaryLimit.ResetAt = _lastClaudeData.WeeklyResetAt;
                 item.PrimaryLimit.CustomDisplayPercentText = null;
 
                 item.SecondaryLimit = null;
@@ -607,6 +617,7 @@ public class UsageFetcherService
                 item.PrimaryLimit.LimitDescription = "5-hour limit";
                 item.PrimaryLimit.RemainingPercent = _lastClaudeData.FiveHourRemainingPercent;
                 item.PrimaryLimit.ResetTimeText = _lastClaudeData.FiveHourResetText;
+                item.PrimaryLimit.ResetAt = _lastClaudeData.FiveHourResetAt;
                 item.PrimaryLimit.CustomDisplayPercentText = null;
 
                 item.SecondaryLimit = null;
@@ -678,7 +689,8 @@ public class UsageFetcherService
                         ? argonBucket.DisplayName
                         : "Gemini 4 Argon Weekly Limit",
                     RemainingPercent = argonBucket.RemainingFraction * 100.0,
-                    ResetTimeText = FormatResetTime(argonBucket.ResetTime, "リセット")
+                    ResetTimeText = FormatResetTime(argonBucket.ResetTime, "リセット"),
+                    ResetAt = ResetTimeFormatter.TryParseLocalDateTime(argonBucket.ResetTime)
                 };
             }
             else
@@ -700,6 +712,7 @@ public class UsageFetcherService
                     item.PrimaryLimit.RemainingPercent = fiveHourBucket.RemainingFraction * 100.0;
                     item.PrimaryLimit.CustomDisplayPercentText = null;
                     item.PrimaryLimit.ResetTimeText = FormatResetTime(fiveHourBucket.ResetTime, "リセット");
+                    item.PrimaryLimit.ResetAt = ResetTimeFormatter.TryParseLocalDateTime(fiveHourBucket.ResetTime);
 
                     if (weeklyBucket != null)
                     {
@@ -709,6 +722,7 @@ public class UsageFetcherService
                         item.SecondaryLimit.RemainingPercent = weeklyBucket.RemainingFraction * 100.0;
                         item.SecondaryLimit.CustomDisplayPercentText = null;
                         item.SecondaryLimit.ResetTimeText = FormatResetTime(weeklyBucket.ResetTime, "リセット");
+                        item.SecondaryLimit.ResetAt = ResetTimeFormatter.TryParseLocalDateTime(weeklyBucket.ResetTime);
                     }
                     else
                     {
@@ -723,6 +737,7 @@ public class UsageFetcherService
                     item.PrimaryLimit.RemainingPercent = weeklyBucket.RemainingFraction * 100.0;
                     item.PrimaryLimit.CustomDisplayPercentText = null;
                     item.PrimaryLimit.ResetTimeText = FormatResetTime(weeklyBucket.ResetTime, "リセット");
+                    item.PrimaryLimit.ResetAt = ResetTimeFormatter.TryParseLocalDateTime(weeklyBucket.ResetTime);
                     item.SecondaryLimit = null;
                 }
             }
@@ -734,6 +749,7 @@ public class UsageFetcherService
                 item.PrimaryLimit.RemainingPercent = item.ArgonLimit.RemainingPercent;
                 item.PrimaryLimit.CustomDisplayPercentText = null;
                 item.PrimaryLimit.ResetTimeText = item.ArgonLimit.ResetTimeText;
+                item.PrimaryLimit.ResetAt = item.ArgonLimit.ResetAt;
                 item.SecondaryLimit = null;
             }
 
@@ -747,20 +763,11 @@ public class UsageFetcherService
             LogOutputReceived?.Invoke($"[Antigravity] クォータ適用完了: {logSummary}");
 
             // 詳細表示・カード切替用の順で格納:
-            // 1. Gemini 4 Argon (週次)
-            // 2. Gemini Model (5時間、週次)
+            // 1. Gemini Model (5時間、週次)
+            // 2. Gemini 4 Argon (週次)
             // 3. Claude & GPT Model (5時間、週次)
             item.AllLimits.Clear();
             item.LimitGroups.Clear();
-            if (item.ArgonLimit != null)
-            {
-                item.AllLimits.Add(item.ArgonLimit);
-                item.LimitGroups.Add(new UsageLimitGroup
-                {
-                    GroupTitle = "Gemini 4 Argon",
-                    Limits = new System.Collections.ObjectModel.ObservableCollection<UsageLimitInfo> { item.ArgonLimit }
-                });
-            }
             if (hasGeminiBuckets)
             {
                 item.AllLimits.Add(item.PrimaryLimit);
@@ -772,6 +779,15 @@ public class UsageFetcherService
                 {
                     GroupTitle = "Gemini Model",
                     Limits = geminiGroupLimits
+                });
+            }
+            if (item.ArgonLimit != null)
+            {
+                item.AllLimits.Add(item.ArgonLimit);
+                item.LimitGroups.Add(new UsageLimitGroup
+                {
+                    GroupTitle = "Gemini 4 Argon",
+                    Limits = new System.Collections.ObjectModel.ObservableCollection<UsageLimitInfo> { item.ArgonLimit }
                 });
             }
 
@@ -798,7 +814,8 @@ public class UsageFetcherService
                         Title = "5時間制限 外部",
                         LimitDescription = "Claude / GPT models 5h limit",
                         RemainingPercent = tp5h.RemainingFraction * 100.0,
-                        ResetTimeText = FormatResetTime(tp5h.ResetTime, "リセット")
+                        ResetTimeText = FormatResetTime(tp5h.ResetTime, "リセット"),
+                        ResetAt = ResetTimeFormatter.TryParseLocalDateTime(tp5h.ResetTime)
                     };
                     item.AllLimits.Add(limit);
                     externalGroupLimits.Add(limit);
@@ -811,7 +828,8 @@ public class UsageFetcherService
                         Title = "週次制限 外部",
                         LimitDescription = "Claude / GPT models Weekly limit",
                         RemainingPercent = tpWeekly.RemainingFraction * 100.0,
-                        ResetTimeText = FormatResetTime(tpWeekly.ResetTime, "リセット")
+                        ResetTimeText = FormatResetTime(tpWeekly.ResetTime, "リセット"),
+                        ResetAt = ResetTimeFormatter.TryParseLocalDateTime(tpWeekly.ResetTime)
                     };
                     item.AllLimits.Add(limit);
                     externalGroupLimits.Add(limit);
@@ -874,6 +892,7 @@ public class UsageFetcherService
             item.PrimaryLimit.Title = "週次制限";
             item.PrimaryLimit.RemainingPercent = _lastGrokData.RemainingPercent;
             item.PrimaryLimit.ResetTimeText = _lastGrokData.ResetTimeText;
+            item.PrimaryLimit.ResetAt = _lastGrokData.PeriodEnd?.ToLocalTime();
             item.PrimaryLimit.CustomDisplayPercentText = null;
 
             item.PrimaryLimit.LimitDescription = $"{_lastGrokData.UsedPercent:F0}% 使用済み (残 {_lastGrokData.RemainingPercent:F0}%)";
@@ -999,6 +1018,7 @@ public class UsageFetcherService
                 : $"{_lastCopilotData.UsedPercent:F0}% 使用済み (残 {_lastCopilotData.RemainingPercent:F0}%){unitSuffix}";
             item.PrimaryLimit.RemainingPercent = _lastCopilotData.RemainingPercent;
             item.PrimaryLimit.ResetTimeText = _lastCopilotData.ResetTimeText;
+            item.PrimaryLimit.ResetAt = _lastCopilotData.ResetAt;
             item.PrimaryLimit.CustomDisplayPercentText = null;
 
             item.SubTitle = $"GitHub / {_lastCopilotData.PlanName}";

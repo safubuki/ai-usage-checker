@@ -8,7 +8,7 @@
         mc:Ignorable="d" 
         Title="Turtle AI Usage Checker" 
         Icon="assets/app.ico"
-        Height="334" Width="498"
+        Height="302" Width="498"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -29,7 +29,7 @@
                 BorderBrush="#253D32" 
                 BorderThickness="1.5" 
                 CornerRadius="10" 
-                Padding="10,8"
+                Padding="10,7"
                 Visibility="{Binding IsDocked, Converter={StaticResource BooleanToVisibilityConverter}, ConverterParameter=Inverse}">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.5" Color="#000000"/>
@@ -38,11 +38,11 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/> <!-- タイトルバー & コントロール -->
-                    <RowDefinition Height="Auto"/> <!-- カード配置 (ジャストサイズで上下余白を統一) -->
+                    <RowDefinition Height="Auto"/> <!-- カード配置 ＋ 右下おすすめボード -->
                 </Grid.RowDefinitions>
 
                 <!-- 1. タイトルバー -->
-                <Grid Grid.Row="0" Margin="0,0,0,8" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown" Background="Transparent" Cursor="SizeAll">
+                <Grid Grid.Row="0" Margin="0,0,0,6" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown" Background="Transparent" Cursor="SizeAll">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -160,6 +160,41 @@
                             </Button.Style>
                         </Button>
 
+                        <!-- 2.5. おすすめ優先度・対象AI設定ボタン (⚙: 右クリックでON/OFF即切替) -->
+                        <Button x:Name="RecommendationSettingsButton"
+                                ToolTip="おすすめモード設定（右クリックでオン／オフ切替）"
+                                Width="23" Height="21" Margin="0,0,4,0" VerticalAlignment="Center"
+                                Command="{Binding OpenRecommendationSettingsCommand}"
+                                Cursor="Hand">
+                            <Button.ContextMenu>
+                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                    <MenuItem Header="{Binding RecommendationToggleMenuHeader}"
+                                              Command="{Binding ToggleRecommendationEnabledCommand}"/>
+                                    <MenuItem Header="おすすめ設定を開く..."
+                                              Command="{Binding OpenRecommendationSettingsCommand}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="gearBorder" CornerRadius="4" BorderThickness="1"
+                                            Background="#1A221F" BorderBrush="#2D3834">
+                                        <TextBlock x:Name="gearIcon" Text="⚙" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#6B7280"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsRecommendationEnabled}" Value="True">
+                                            <Setter TargetName="gearBorder" Property="Background" Value="#102833"/>
+                                            <Setter TargetName="gearBorder" Property="BorderBrush" Value="#256D87"/>
+                                            <Setter TargetName="gearIcon" Property="Foreground" Value="#7DD3FC"/>
+                                        </DataTrigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="gearBorder" Property="Opacity" Value="0.88"/>
+                                            <Setter TargetName="gearBorder" Property="BorderBrush" Value="#38BDF8"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
                         <!-- 3. サイド表示ボタン (画面端にドック) -->
                         <Button Content="サイド表示" 
                                 ToolTip="画面端にコンパクトに折りたたむ（上下ドラッグ可能）" 
@@ -210,23 +245,127 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- 2. 5枚カード配置 (上段3枚、下段2枚を中央揃えで美しくバランス配置) -->
-                <AdornerDecorator Grid.Row="1">
-                    <ItemsControl x:Name="UsageCardsControl" ItemsSource="{Binding Items}" Background="Transparent">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel HorizontalAlignment="Center" VerticalAlignment="Top"/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Width="154" Margin="2,2">
-                                    <views:UsageCardView ToolTip="クリックで詳細表示 / ドラッグで並べ替え"/>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </AdornerDecorator>
+                <!-- 2. 5枚カード配置 ＋ 右下空きスロットに「おすすめAIボード」をコンパクト配置 -->
+                <Grid Grid.Row="1">
+                    <AdornerDecorator>
+                        <ItemsControl x:Name="UsageCardsControl" ItemsSource="{Binding Items}" Background="Transparent">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Width="154" Margin="2,2">
+                                        <views:UsageCardView ToolTip="{Binding CardToolTipText}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </AdornerDecorator>
+
+                    <!-- 右下スロット専用: 最適AIおすすめパネル (他AIカードより一回り小さい1重パネルで差別化) -->
+                    <Grid Width="154"
+                          Height="122"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Bottom"
+                          Margin="0,0,2.5,2"
+                          Visibility="{Binding IsRecommendationEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Button x:Name="RecommendationCard"
+                                Width="140"
+                                Height="100"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Command="{Binding FocusRecommendedItemCommand}"
+                                Cursor="Hand"
+                                ToolTip="クリックでおすすめ1位の詳細を開く（Antigravityはおすすめ枠へ自動切替）">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="RecSurface"
+                                            CornerRadius="10"
+                                            BorderBrush="#245C73"
+                                            BorderThickness="1"
+                                            Padding="9,7">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#10232B" Offset="0.0"/>
+                                                <GradientStop Color="#0D1920" Offset="1.0"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#0284C7" BlurRadius="8" ShadowDepth="0" Opacity="0.22"/>
+                                        </Border.Effect>
+
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+
+                                            <!-- 見出し -->
+                                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,2">
+                                                <TextBlock Text="★" FontSize="9" Foreground="#38BDF8" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="今のおすすめ" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC" VerticalAlignment="Center"/>
+                                            </StackPanel>
+
+                                            <!-- 中央: 1位モデル名・サブ枠・残量と理由 -->
+                                            <StackPanel Grid.Row="1" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding RecommendedCardTitle}"
+                                                               FontSize="12" FontWeight="Bold" Foreground="#F0F9FF"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"/>
+                                                    <Border Background="#0C4A6E" BorderBrush="#38BDF8" BorderThickness="0.7"
+                                                            CornerRadius="3" Padding="3.5,0" Margin="4,0,0,0"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="{Binding HasRecommendedSubBadge, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                        <TextBlock Text="{Binding RecommendedSubBadge}"
+                                                                   FontSize="7.5" FontWeight="Bold" Foreground="#E0F2FE"/>
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding RecommendedQuotaSummary}"
+                                                           FontSize="9" FontWeight="SemiBold" Foreground="#BAE6FD"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Margin="0,1.5,0,0"/>
+                                                <TextBlock Text="{Binding RecommendedStatusNote}"
+                                                           FontSize="8" Foreground="#94A3B8"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Margin="0,0.5,0,0"/>
+                                            </StackPanel>
+
+                                            <!-- 下部: 区切り線 ＋ 次点案内 -->
+                                            <StackPanel Grid.Row="2" Margin="0,3,0,0">
+                                                <Border Height="1" Background="#1D3E4D" Margin="0,0,0,3"/>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="次点" FontSize="7.5" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding RecommendedNextCandidatesText}"
+                                                               FontSize="8" FontWeight="SemiBold" Foreground="#93C5FD"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               MaxWidth="98"
+                                                               VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="RecSurface" Property="BorderBrush" Value="#38BDF8"/>
+                                            <Setter TargetName="RecSurface" Property="Background">
+                                                <Setter.Value>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                        <GradientStop Color="#142E39" Offset="0.0"/>
+                                                        <GradientStop Color="#10212A" Offset="1.0"/>
+                                                    </LinearGradientBrush>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </Grid>
+                </Grid>
 
                 <!-- 更新バッジを隠さず、カード一覧の中央より少し上に重ねるCLI更新通知 -->
                 <views:CliUpdateNoticeView x:Name="CliUpdateNotice" Grid.Row="1"
@@ -234,7 +373,7 @@
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
                                            Panel.ZIndex="10">
                     <views:CliUpdateNoticeView.RenderTransform>
-                        <TranslateTransform Y="-32"/>
+                        <TranslateTransform Y="-28"/>
                     </views:CliUpdateNoticeView.RenderTransform>
                     <views:CliUpdateNoticeView.Style>
                         <Style TargetType="views:CliUpdateNoticeView">
@@ -244,6 +383,9 @@
                                     <Setter Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding DataContext.IsDetailOpen, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding DataContext.RecommendationSettingsVm.IsOpen, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding DataContext.IsStartupLoading, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
@@ -260,20 +402,32 @@
                 <!-- 3. 詳細ポップアップ (半透明バックドロップ + モーダルオーバーレイ) -->
                 <Grid Grid.Row="0" Grid.RowSpan="2" 
                       Visibility="{Binding IsDetailOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
-                      Margin="-10,-8">
+                      Margin="-10,-7">
                     <!-- 背景バックドロップ (外側クリックで閉じる) -->
                     <Border Background="#B00A0D0C" MouseLeftButtonUp="Backdrop_MouseLeftButtonUp"/>
 
                     <!-- ポップアップ本体 -->
                     <views:DetailPopupView VerticalAlignment="Center" 
                                            HorizontalAlignment="Center"
-                                           Margin="12"/>
+                                           Margin="12,8"/>
+                </Grid>
+
+                <!-- 3.5. おすすめ設定ポップアップ (半透明バックドロップ + モーダルオーバーレイ) -->
+                <Grid Grid.Row="0" Grid.RowSpan="2"
+                      Visibility="{Binding RecommendationSettingsVm.IsOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+                      Margin="-10,-7"
+                      Panel.ZIndex="20">
+                    <Border Background="#B00A0D0C" MouseLeftButtonUp="SettingsBackdrop_MouseLeftButtonUp"/>
+                    <views:RecommendationSettingsView DataContext="{Binding RecommendationSettingsVm}"
+                                                      VerticalAlignment="Center"
+                                                      HorizontalAlignment="Center"
+                                                      Margin="12,8"/>
                 </Grid>
 
                 <!-- 4. 起動時ローディングオーバーレイ (初回データ取得中のスプラッシュ演出) -->
                 <Grid x:Name="StartupLoadingOverlay"
-                      Grid.Row="0" Grid.RowSpan="2" 
-                      Margin="-10,-8"
+                      Grid.Row="0" Grid.RowSpan="2"
+                      Margin="-10,-7"
                       Panel.ZIndex="100">
                     <Grid.Style>
                         <Style TargetType="Grid">

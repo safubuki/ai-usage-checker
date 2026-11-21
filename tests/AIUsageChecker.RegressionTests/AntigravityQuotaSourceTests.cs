@@ -238,22 +238,22 @@ internal static class AntigravityQuotaSourceTests
         Check.True(item.HasExternalLimits, "Claude & GPT の外部制限枠を取得できていません");
         Check.True(item.HasCardModeSwitch, "カード表示切替が有効になっていません");
 
-        // 1. デフォルトは1つで Gemini 4 Argon を表示
-        Check.Equal(AntigravityCardMode.Argon, item.EffectiveCardMode, "デフォルトモードが Gemini 4 Argon ではありません");
+        // 1. デフォルトは Gemini モデルの 5時間と週次を表示
+        Check.Equal(AntigravityCardMode.Gemini, item.EffectiveCardMode, "デフォルトモードが Gemini ではありません");
+        Check.Equal("Gemini", item.CardModeLabel, "Geminiモード時の切替ラベルが一致しません");
+        Check.Equal("5時間制限", item.CardPrimaryLimit.Title, "デフォルトのカード上段が5時間制限ではありません");
+        Check.Equal(85d, item.CardPrimaryLimit.RemainingPercent, "Gemini 5時間制限の残量が一致しません");
+        Check.True(item.CardSecondaryLimit != null, "デフォルトのカード下段(週次制限)がありません");
+        Check.Equal("週次制限", item.CardSecondaryLimit!.Title, "デフォルトのカード下段が週次制限ではありません");
+        Check.Equal(100d, item.CardSecondaryLimit.RemainingPercent, "Gemini 週次制限の残量が一致しません");
+
+        // 2. 1回切り替え: Gemini 4 Argon (単一枠) を表示
+        item.CycleCardMode();
+        Check.Equal(AntigravityCardMode.Argon, item.EffectiveCardMode, "2番目のモードが Gemini 4 Argon ではありません");
         Check.Equal("Argon", item.CardModeLabel, "Argonモード時の切替ラベルが一致しません");
-        Check.Equal("Gemini 4 Argon", item.CardPrimaryLimit.Title, "デフォルトのカード主枠タイトルが Gemini 4 Argon ではありません");
+        Check.Equal("Gemini 4 Argon", item.CardPrimaryLimit.Title, "Argonモードのカード主枠タイトルが Gemini 4 Argon ではありません");
         Check.Equal(93d, item.CardPrimaryLimit.RemainingPercent, "Gemini 4 Argon の残量が一致しません");
         Check.True(item.CardSecondaryLimit == null, "Argon表示時は単一枠(CardSecondaryLimit == null)である必要があります");
-
-        // 2. 1回切り替え: Gemini モデルの 5時間と週次を表示
-        item.CycleCardMode();
-        Check.Equal(AntigravityCardMode.Gemini, item.EffectiveCardMode, "2番目のモードが Gemini ではありません");
-        Check.Equal("Gemini", item.CardModeLabel, "Geminiモード時の切替ラベルが一致しません");
-        Check.Equal("5時間制限", item.CardPrimaryLimit.Title, "Geminiモード上段が5時間制限ではありません");
-        Check.Equal(85d, item.CardPrimaryLimit.RemainingPercent, "Gemini 5時間制限の残量が一致しません");
-        Check.True(item.CardSecondaryLimit != null, "Geminiモード下段(週次制限)がありません");
-        Check.Equal("週次制限", item.CardSecondaryLimit!.Title, "Geminiモード下段が週次制限ではありません");
-        Check.Equal(100d, item.CardSecondaryLimit.RemainingPercent, "Gemini 週次制限の残量が一致しません");
 
         // 3. 2回切り替え: Claude & GPT モデルの 5時間と週次を表示
         item.CycleCardMode();
@@ -265,25 +265,25 @@ internal static class AntigravityQuotaSourceTests
         Check.Equal("週次制限 外部", item.CardSecondaryLimit!.Title, "外部モデルモード下段が週次制限 外部ではありません");
         Check.Equal(70d, item.CardSecondaryLimit.RemainingPercent, "外部モデル 週次制限の残量が一致しません");
 
-        // 4. 3回切り替え: 再び Gemini 4 Argon に戻る
+        // 4. 3回切り替え: 再び Gemini に戻る
         item.CycleCardMode();
-        Check.Equal(AntigravityCardMode.Argon, item.EffectiveCardMode, "3回切替後に Gemini 4 Argon へ戻っていません");
-        Check.True(item.CardSecondaryLimit == null, "Argon復帰時に単一枠表示へ戻っていません");
+        Check.Equal(AntigravityCardMode.Gemini, item.EffectiveCardMode, "3回切替後に Gemini へ戻っていません");
+        Check.True(item.CardSecondaryLimit != null, "Gemini復帰時に2段表示(5時間+週次)へ戻っていません");
 
         // 5. 詳細表示 (AllLimits および LimitGroups) でも全5枠・3グループが順番通り構成されること
         Check.Equal(5, item.AllLimits.Count, "詳細表示用の AllLimits に5枠すべてが含まれていません");
-        Check.Equal("Gemini 4 Argon", item.AllLimits[0].Title, "詳細表示1番目が Gemini 4 Argon ではありません");
-        Check.Equal("5時間制限", item.AllLimits[1].Title, "詳細表示2番目が Gemini 5時間制限 ではありません");
-        Check.Equal("週次制限", item.AllLimits[2].Title, "詳細表示3番目が Gemini 週次制限 ではありません");
+        Check.Equal("5時間制限", item.AllLimits[0].Title, "詳細表示1番目が Gemini 5時間制限 ではありません");
+        Check.Equal("週次制限", item.AllLimits[1].Title, "詳細表示2番目が Gemini 週次制限 ではありません");
+        Check.Equal("Gemini 4 Argon", item.AllLimits[2].Title, "詳細表示3番目が Gemini 4 Argon ではありません");
         Check.Equal("5時間制限 外部", item.AllLimits[3].Title, "詳細表示4番目が 5時間制限 外部 ではありません");
         Check.Equal("週次制限 外部", item.AllLimits[4].Title, "詳細表示5番目が 週次制限 外部 ではありません");
 
         Check.True(item.HasLimitGroups, "詳細表示用の LimitGroups が有効になっていません");
         Check.Equal(3, item.LimitGroups.Count, "詳細表示用の LimitGroups が3グループではありません");
-        Check.Equal("Gemini 4 Argon", item.LimitGroups[0].GroupTitle, "1番目のグループ名が Gemini 4 Argon ではありません");
-        Check.Equal(1, item.LimitGroups[0].Limits.Count, "Gemini 4 Argon グループの枠数が1ではありません");
-        Check.Equal("Gemini Model", item.LimitGroups[1].GroupTitle, "2番目のグループ名が Gemini Model ではありません");
-        Check.Equal(2, item.LimitGroups[1].Limits.Count, "Gemini Model グループの枠数が2ではありません");
+        Check.Equal("Gemini Model", item.LimitGroups[0].GroupTitle, "1番目のグループ名が Gemini Model ではありません");
+        Check.Equal(2, item.LimitGroups[0].Limits.Count, "Gemini Model グループの枠数が2ではありません");
+        Check.Equal("Gemini 4 Argon", item.LimitGroups[1].GroupTitle, "2番目のグループ名が Gemini 4 Argon ではありません");
+        Check.Equal(1, item.LimitGroups[1].Limits.Count, "Gemini 4 Argon グループの枠数が1ではありません");
         Check.Equal("Claude & GPT Model", item.LimitGroups[2].GroupTitle, "3番目のグループ名が Claude & GPT Model ではありません");
         Check.Equal(2, item.LimitGroups[2].Limits.Count, "Claude & GPT Model グループの枠数が2ではありません");
 

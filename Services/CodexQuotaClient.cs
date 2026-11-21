@@ -18,11 +18,14 @@ public class CodexQuotaData
     public bool HasFiveHourLimit { get; set; }
     public double FiveHourRemainingPercent { get; set; }
     public string FiveHourResetText { get; set; } = "";
+    public DateTime? FiveHourResetAt { get; set; }
     public bool HasWeeklyLimit { get; set; }
     public double WeeklyRemainingPercent { get; set; }
     public string WeeklyResetText { get; set; } = "";
+    public DateTime? WeeklyResetAt { get; set; }
     public double ReserveRemainingPercent { get; set; }
     public string ReserveResetText { get; set; } = "";
+    public DateTime? ReserveResetAt { get; set; }
     public int ResetCreditsAvailableCount { get; set; }
     public List<ResetCreditInfo> ResetCredits { get; set; } = new();
     public string ErrorMessage { get; set; } = "";
@@ -138,10 +141,12 @@ public class CodexQuotaClient
                     double used = pwElem.TryGetProperty("used_percent", out var up) ? up.GetDouble() : 0.0;
                     double remaining = Math.Max(0.0, 100.0 - used);
                     string resetText = "";
+                    DateTime? resetAt = null;
 
                     if (pwElem.TryGetProperty("reset_at", out var rAt))
                     {
                         var dt = DateTimeOffset.FromUnixTimeSeconds(rAt.GetInt64()).LocalDateTime;
+                        resetAt = dt;
                         resetText = ResetTimeFormatter.Format(dt, localNow, alwaysShowDate: windowSec > 21600);
                         if (remaining <= 0.0) resetText += " (枯渇)";
                     }
@@ -152,12 +157,14 @@ public class CodexQuotaClient
                         result.HasFiveHourLimit = true;
                         result.FiveHourRemainingPercent = remaining;
                         result.FiveHourResetText = resetText;
+                        result.FiveHourResetAt = resetAt;
                     }
                     else
                     {
                         result.HasWeeklyLimit = true;
                         result.WeeklyRemainingPercent = remaining;
                         result.WeeklyResetText = resetText;
+                        result.WeeklyResetAt = resetAt;
                     }
                 }
 
@@ -168,16 +175,19 @@ public class CodexQuotaClient
                     double used = swElem.TryGetProperty("used_percent", out var up) ? up.GetDouble() : 0.0;
                     double remaining = Math.Max(0.0, 100.0 - used);
                     string resetText = "";
+                    DateTime? resetAt = null;
 
                     if (swElem.TryGetProperty("reset_at", out var rAt))
                     {
                         var dt = DateTimeOffset.FromUnixTimeSeconds(rAt.GetInt64()).LocalDateTime;
+                        resetAt = dt;
                         resetText = ResetTimeFormatter.Format(dt, localNow, alwaysShowDate: true);
                     }
 
                     result.HasWeeklyLimit = true;
                     result.WeeklyRemainingPercent = remaining;
                     result.WeeklyResetText = resetText;
+                    result.WeeklyResetAt = resetAt;
                 }
             }
 
@@ -196,6 +206,7 @@ public class CodexQuotaClient
                             if (subPw.TryGetProperty("reset_at", out var rAt))
                             {
                                 var dt = DateTimeOffset.FromUnixTimeSeconds(rAt.GetInt64()).LocalDateTime;
+                                result.ReserveResetAt = dt;
                                 result.ReserveResetText = ResetTimeFormatter.Format(dt, localNow, alwaysShowDate: true);
                             }
                         }

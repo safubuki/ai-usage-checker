@@ -31,6 +31,8 @@ public class SettingsService
                 var settings = JsonSerializer.Deserialize<AppSettings>(json);
                 if (settings != null)
                 {
+                    settings.Recommendation ??= new RecommendationSettings();
+                    settings.Recommendation.EnsureDefaults();
                     return settings;
                 }
             }

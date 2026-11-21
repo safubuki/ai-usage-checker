@@ -19,6 +19,7 @@ public class CopilotQuotaData
     public int UsedCount { get; set; }
     public int TotalCount { get; set; }
     public string ResetTimeText { get; set; } = "";
+    public DateTime? ResetAt { get; set; }
     public string RawResetNotice { get; set; } = "";
     public string CopilotPlan { get; set; } = "";
     public string AccessTypeSku { get; set; } = "";
@@ -200,6 +201,7 @@ public class CopilotQuotaClient
                 DateTime.TryParse(resetElem.GetString(), null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var dtUtc))
             {
                 var dtLocal = dtUtc.ToLocalTime();
+                data.ResetAt = dtLocal;
                 data.ResetTimeText = $"{dtLocal:MM/dd HH:mm} リセット";
                 data.RawResetNotice = $"{dtLocal:M月d日 の H:mm} にリセットされます";
             }
