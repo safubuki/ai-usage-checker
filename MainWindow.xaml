@@ -371,12 +371,7 @@
                                         </Grid>
                                     </Border>
                                     <ControlTemplate.Triggers>
-                                        <!-- サブバッジはカード上の表示切替ボタンと同じ配色 (Gemini=青 / Argon=紫 / 外部=茶) -->
-                                        <DataTrigger Binding="{Binding RecommendedSubBadge}" Value="Argon">
-                                            <Setter TargetName="RecSubBadge" Property="Background" Value="#2A1F4D"/>
-                                            <Setter TargetName="RecSubBadge" Property="BorderBrush" Value="#A78BFA"/>
-                                            <Setter TargetName="RecSubBadgeText" Property="Foreground" Value="#DDD6FE"/>
-                                        </DataTrigger>
+                                        <!-- サブバッジはカード上の表示切替ボタンと同じ配色 (Gemini=青 / 外部=茶) -->
                                         <DataTrigger Binding="{Binding RecommendedSubBadge}" Value="外部">
                                             <Setter TargetName="RecSubBadge" Property="Background" Value="#4A2E1C"/>
                                             <Setter TargetName="RecSubBadge" Property="BorderBrush" Value="#DE8B59"/>

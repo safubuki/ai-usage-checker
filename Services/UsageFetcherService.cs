@@ -358,7 +358,6 @@ public class UsageFetcherService
         }
 
         item.IsDataLoaded = true;
-        item.ArgonLimit?.RefreshDisplay();
         item.PrimaryLimit.RefreshDisplay();
         item.SecondaryLimit?.RefreshDisplay();
         item.ExternalFiveHourLimit?.RefreshDisplay();
@@ -373,9 +372,9 @@ public class UsageFetcherService
     {
         var lastSuccessText = lastSuccessAt?.ToString("MM/dd HH:mm") ?? "時刻不明";
         item.CliInfo.StatusMessage = $"取得失敗。前回取得 ({lastSuccessText}) の利用枠を表示中";
-        // カード切替先のArgon・外部モデルと詳細画面にも前回値であることを明示する。
+        // カード切替先の外部モデルと詳細画面にも前回値であることを明示する。
         var limits = item.AllLimits.Concat(new[] { item.PrimaryLimit, item.SecondaryLimit,
-            item.ArgonLimit, item.ExternalFiveHourLimit, item.ExternalWeeklyLimit }).OfType<UsageLimitInfo>().Distinct();
+            item.ExternalFiveHourLimit, item.ExternalWeeklyLimit }).OfType<UsageLimitInfo>().Distinct();
         foreach (var limit in limits)
         {
             limit.ResetTimeText = $"前回 {lastSuccessText} / {limit.ResetTimeText}";
@@ -389,7 +388,6 @@ public class UsageFetcherService
             item.CliInfo.StatusMessage = "利用枠の取得エラー (次回更新で再試行)";
         }
 
-        item.ArgonLimit = null;
         item.ExternalFiveHourLimit = null;
         item.ExternalWeeklyLimit = null;
         item.HasExternalLimits = false;
@@ -669,87 +667,44 @@ public class UsageFetcherService
         item.DisplayName = "Antigravity";
         item.SubTitle = "Google DeepMind";
 
-        var argonGroup = FindArgonGroup(groups);
         var geminiGroup = FindGeminiModelsGroup(groups);
+        var weeklyBucket = geminiGroup?.Buckets.FirstOrDefault(b => b.Window == "weekly" || b.DisplayName.Contains("Weekly", StringComparison.OrdinalIgnoreCase));
+        var fiveHourBucket = geminiGroup?.Buckets.FirstOrDefault(b => b.Window == "5h" || b.DisplayName.Contains("Five Hour", StringComparison.OrdinalIgnoreCase));
 
-        var argonBucket = argonGroup?.Buckets.FirstOrDefault(b =>
-            b.Window.Equals("weekly", StringComparison.OrdinalIgnoreCase) ||
-            b.DisplayName.Contains("Weekly", StringComparison.OrdinalIgnoreCase) ||
-            b.DisplayName.Contains("Argon", StringComparison.OrdinalIgnoreCase))
-            ?? argonGroup?.Buckets.FirstOrDefault();
-
-        if (geminiGroup != null || argonBucket != null)
+        if (fiveHourBucket != null || weeklyBucket != null)
         {
-            if (argonBucket != null)
+            if (fiveHourBucket != null)
             {
-                item.ArgonLimit = new UsageLimitInfo
+                item.PrimaryLimit.Title = "5時間制限";
+                item.PrimaryLimit.LimitDescription = !string.IsNullOrEmpty(fiveHourBucket.Description) ? fiveHourBucket.Description : "Five Hour Limit Remaining";
+                item.PrimaryLimit.RemainingPercent = fiveHourBucket.RemainingFraction * 100.0;
+                item.PrimaryLimit.CustomDisplayPercentText = null;
+                item.PrimaryLimit.ResetTimeText = FormatResetTime(fiveHourBucket.ResetTime, "リセット");
+                item.PrimaryLimit.ResetAt = ResetTimeFormatter.TryParseLocalDateTime(fiveHourBucket.ResetTime);
+
+                if (weeklyBucket != null)
                 {
-                    Title = "Gemini 4 Argon",
-                    LimitDescription = !string.IsNullOrEmpty(argonBucket.DisplayName)
-                        ? argonBucket.DisplayName
-                        : "Gemini 4 Argon Weekly Limit",
-                    RemainingPercent = argonBucket.RemainingFraction * 100.0,
-                    ResetTimeText = FormatResetTime(argonBucket.ResetTime, "リセット"),
-                    ResetAt = ResetTimeFormatter.TryParseLocalDateTime(argonBucket.ResetTime)
-                };
-            }
-            else
-            {
-                item.ArgonLimit = null;
-            }
-
-            bool hasGeminiBuckets = false;
-            if (geminiGroup != null)
-            {
-                var weeklyBucket = geminiGroup.Buckets.FirstOrDefault(b => b.Window == "weekly" || b.DisplayName.Contains("Weekly", StringComparison.OrdinalIgnoreCase));
-                var fiveHourBucket = geminiGroup.Buckets.FirstOrDefault(b => b.Window == "5h" || b.DisplayName.Contains("Five Hour", StringComparison.OrdinalIgnoreCase));
-
-                if (fiveHourBucket != null)
-                {
-                    hasGeminiBuckets = true;
-                    item.PrimaryLimit.Title = "5時間制限";
-                    item.PrimaryLimit.LimitDescription = !string.IsNullOrEmpty(fiveHourBucket.Description) ? fiveHourBucket.Description : "Five Hour Limit Remaining";
-                    item.PrimaryLimit.RemainingPercent = fiveHourBucket.RemainingFraction * 100.0;
-                    item.PrimaryLimit.CustomDisplayPercentText = null;
-                    item.PrimaryLimit.ResetTimeText = FormatResetTime(fiveHourBucket.ResetTime, "リセット");
-                    item.PrimaryLimit.ResetAt = ResetTimeFormatter.TryParseLocalDateTime(fiveHourBucket.ResetTime);
-
-                    if (weeklyBucket != null)
-                    {
-                        if (item.SecondaryLimit == null) item.SecondaryLimit = new UsageLimitInfo();
-                        item.SecondaryLimit.Title = "週次制限";
-                        item.SecondaryLimit.LimitDescription = !string.IsNullOrEmpty(weeklyBucket.Description) ? weeklyBucket.Description : "Weekly Limit Remaining";
-                        item.SecondaryLimit.RemainingPercent = weeklyBucket.RemainingFraction * 100.0;
-                        item.SecondaryLimit.CustomDisplayPercentText = null;
-                        item.SecondaryLimit.ResetTimeText = FormatResetTime(weeklyBucket.ResetTime, "リセット");
-                        item.SecondaryLimit.ResetAt = ResetTimeFormatter.TryParseLocalDateTime(weeklyBucket.ResetTime);
-                    }
-                    else
-                    {
-                        item.SecondaryLimit = null;
-                    }
+                    if (item.SecondaryLimit == null) item.SecondaryLimit = new UsageLimitInfo();
+                    item.SecondaryLimit.Title = "週次制限";
+                    item.SecondaryLimit.LimitDescription = !string.IsNullOrEmpty(weeklyBucket.Description) ? weeklyBucket.Description : "Weekly Limit Remaining";
+                    item.SecondaryLimit.RemainingPercent = weeklyBucket.RemainingFraction * 100.0;
+                    item.SecondaryLimit.CustomDisplayPercentText = null;
+                    item.SecondaryLimit.ResetTimeText = FormatResetTime(weeklyBucket.ResetTime, "リセット");
+                    item.SecondaryLimit.ResetAt = ResetTimeFormatter.TryParseLocalDateTime(weeklyBucket.ResetTime);
                 }
-                else if (weeklyBucket != null)
+                else
                 {
-                    hasGeminiBuckets = true;
-                    item.PrimaryLimit.Title = "週次制限";
-                    item.PrimaryLimit.LimitDescription = !string.IsNullOrEmpty(weeklyBucket.Description) ? weeklyBucket.Description : "Weekly Limit Remaining";
-                    item.PrimaryLimit.RemainingPercent = weeklyBucket.RemainingFraction * 100.0;
-                    item.PrimaryLimit.CustomDisplayPercentText = null;
-                    item.PrimaryLimit.ResetTimeText = FormatResetTime(weeklyBucket.ResetTime, "リセット");
-                    item.PrimaryLimit.ResetAt = ResetTimeFormatter.TryParseLocalDateTime(weeklyBucket.ResetTime);
                     item.SecondaryLimit = null;
                 }
             }
-
-            if (!hasGeminiBuckets && item.ArgonLimit != null)
+            else if (weeklyBucket != null)
             {
-                item.PrimaryLimit.Title = item.ArgonLimit.Title;
-                item.PrimaryLimit.LimitDescription = item.ArgonLimit.LimitDescription;
-                item.PrimaryLimit.RemainingPercent = item.ArgonLimit.RemainingPercent;
+                item.PrimaryLimit.Title = "週次制限";
+                item.PrimaryLimit.LimitDescription = !string.IsNullOrEmpty(weeklyBucket.Description) ? weeklyBucket.Description : "Weekly Limit Remaining";
+                item.PrimaryLimit.RemainingPercent = weeklyBucket.RemainingFraction * 100.0;
                 item.PrimaryLimit.CustomDisplayPercentText = null;
-                item.PrimaryLimit.ResetTimeText = item.ArgonLimit.ResetTimeText;
-                item.PrimaryLimit.ResetAt = item.ArgonLimit.ResetAt;
+                item.PrimaryLimit.ResetTimeText = FormatResetTime(weeklyBucket.ResetTime, "リセット");
+                item.PrimaryLimit.ResetAt = ResetTimeFormatter.TryParseLocalDateTime(weeklyBucket.ResetTime);
                 item.SecondaryLimit = null;
             }
 
@@ -757,39 +712,24 @@ public class UsageFetcherService
             item.CliInfo.IsSubscribed = true;
             item.CliInfo.StatusMessage = "Google DeepMind 連携稼働中";
 
-            var logSummary = item.ArgonLimit != null
-                ? $"Argon枠={item.ArgonLimit.RemainingPercent:F0}%, 5h枠={item.PrimaryLimit.RemainingPercent:F0}%, 週次枠={item.SecondaryLimit?.RemainingPercent:F0}%"
-                : $"5h枠={item.PrimaryLimit.RemainingPercent:F0}%, 週次枠={item.SecondaryLimit?.RemainingPercent:F0}%";
+            var logSummary = $"5h枠={item.PrimaryLimit.RemainingPercent:F0}%, 週次枠={item.SecondaryLimit?.RemainingPercent:F0}%";
             LogOutputReceived?.Invoke($"[Antigravity] クォータ適用完了: {logSummary}");
 
             // 詳細表示・カード切替用の順で格納:
             // 1. Gemini Model (5時間、週次)
-            // 2. Gemini 4 Argon (週次)
-            // 3. Claude & GPT Model (5時間、週次)
+            // 2. Claude & GPT Model (5時間、週次)
             item.AllLimits.Clear();
             item.LimitGroups.Clear();
-            if (hasGeminiBuckets)
-            {
-                item.AllLimits.Add(item.PrimaryLimit);
-                if (item.SecondaryLimit != null) item.AllLimits.Add(item.SecondaryLimit);
+            item.AllLimits.Add(item.PrimaryLimit);
+            if (item.SecondaryLimit != null) item.AllLimits.Add(item.SecondaryLimit);
 
-                var geminiGroupLimits = new System.Collections.ObjectModel.ObservableCollection<UsageLimitInfo> { item.PrimaryLimit };
-                if (item.SecondaryLimit != null) geminiGroupLimits.Add(item.SecondaryLimit);
-                item.LimitGroups.Add(new UsageLimitGroup
-                {
-                    GroupTitle = "Gemini Model",
-                    Limits = geminiGroupLimits
-                });
-            }
-            if (item.ArgonLimit != null)
+            var geminiGroupLimits = new System.Collections.ObjectModel.ObservableCollection<UsageLimitInfo> { item.PrimaryLimit };
+            if (item.SecondaryLimit != null) geminiGroupLimits.Add(item.SecondaryLimit);
+            item.LimitGroups.Add(new UsageLimitGroup
             {
-                item.AllLimits.Add(item.ArgonLimit);
-                item.LimitGroups.Add(new UsageLimitGroup
-                {
-                    GroupTitle = "Gemini 4 Argon",
-                    Limits = new System.Collections.ObjectModel.ObservableCollection<UsageLimitInfo> { item.ArgonLimit }
-                });
-            }
+                GroupTitle = "Gemini Model",
+                Limits = geminiGroupLimits
+            });
 
             item.ExternalFiveHourLimit = null;
             item.ExternalWeeklyLimit = null;
@@ -853,7 +793,6 @@ public class UsageFetcherService
         else
         {
             // 言語サーバー未接続または未ログイン時（偽のハードコードフォールバックを撤廃）
-            item.ArgonLimit = null;
             item.ExternalFiveHourLimit = null;
             item.ExternalWeeklyLimit = null;
             item.HasExternalLimits = false;
@@ -1093,33 +1032,30 @@ public class UsageFetcherService
             : $"取得元：{source}";
     }
 
-    private static QuotaGroup? FindArgonGroup(List<QuotaGroup>? groups)
-    {
-        return groups?.FirstOrDefault(g =>
-            g.DisplayName.Contains("Argon", StringComparison.OrdinalIgnoreCase) ||
-            g.Buckets.Any(b => b.BucketId.Contains("argon", StringComparison.OrdinalIgnoreCase) ||
-                               b.DisplayName.Contains("Argon", StringComparison.OrdinalIgnoreCase)));
-    }
-
     private static QuotaGroup? FindGeminiModelsGroup(List<QuotaGroup>? groups)
     {
-        return groups?.FirstOrDefault(g =>
-            g.DisplayName.Contains("Gemini", StringComparison.OrdinalIgnoreCase) &&
-            !g.DisplayName.Contains("Argon", StringComparison.OrdinalIgnoreCase));
+        if (groups == null) return null;
+
+        var candidates = groups.Where(g =>
+            g.DisplayName.Contains("Gemini", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        // 5時間枠を持つ標準の Gemini グループを優先（旧キャッシュに別枠が残っていても通常枠を選ぶ）
+        return candidates.FirstOrDefault(g =>
+                g.Buckets.Any(b =>
+                    b.Window.Equals("5h", StringComparison.OrdinalIgnoreCase) ||
+                    b.DisplayName.Contains("Five Hour", StringComparison.OrdinalIgnoreCase)))
+            ?? candidates.FirstOrDefault();
     }
 
     internal static bool HasUsableGeminiQuota(List<QuotaGroup>? groups)
     {
-        static bool HasUsableBucket(QuotaGroup? group) =>
-            group?.Buckets.Any(b =>
-                double.IsFinite(b.RemainingFraction) &&
-                (b.Window.Equals("5h", StringComparison.OrdinalIgnoreCase) ||
-                 b.Window.Equals("weekly", StringComparison.OrdinalIgnoreCase) ||
-                 b.DisplayName.Contains("Five Hour", StringComparison.OrdinalIgnoreCase) ||
-                 b.DisplayName.Contains("Weekly", StringComparison.OrdinalIgnoreCase) ||
-                 b.DisplayName.Contains("Argon", StringComparison.OrdinalIgnoreCase))) == true;
-
-        return HasUsableBucket(FindGeminiModelsGroup(groups)) || HasUsableBucket(FindArgonGroup(groups));
+        var group = FindGeminiModelsGroup(groups);
+        return group?.Buckets.Any(b =>
+            double.IsFinite(b.RemainingFraction) &&
+            (b.Window.Equals("5h", StringComparison.OrdinalIgnoreCase) ||
+             b.Window.Equals("weekly", StringComparison.OrdinalIgnoreCase) ||
+             b.DisplayName.Contains("Five Hour", StringComparison.OrdinalIgnoreCase) ||
+             b.DisplayName.Contains("Weekly", StringComparison.OrdinalIgnoreCase))) == true;
     }
 
     private bool IsUsingStaleData(AiServiceType serviceType)

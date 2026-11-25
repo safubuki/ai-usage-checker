@@ -234,13 +234,6 @@ internal static class DetailViewChecks
                 UsageCheckCommand = "agy -p \"/usage\"",
                 StatusMessage = "Google DeepMind 連携稼働中"
             },
-            ArgonLimit = new UsageLimitInfo
-            {
-                Title = "Gemini 4 Argon",
-                LimitDescription = "Gemini 4 Argon Weekly Limit",
-                RemainingPercent = 93,
-                ResetTimeText = "10/26 22:29 リセット"
-            },
             PrimaryLimit = new UsageLimitInfo
             {
                 Title = "5時間制限",
@@ -273,7 +266,6 @@ internal static class DetailViewChecks
         };
         item.AllLimits.Add(item.PrimaryLimit);
         item.AllLimits.Add(item.SecondaryLimit!);
-        item.AllLimits.Add(item.ArgonLimit!);
         item.AllLimits.Add(item.ExternalFiveHourLimit!);
         item.AllLimits.Add(item.ExternalWeeklyLimit!);
 
@@ -281,11 +273,6 @@ internal static class DetailViewChecks
         {
             GroupTitle = "Gemini Model",
             Limits = new ObservableCollection<UsageLimitInfo> { item.PrimaryLimit, item.SecondaryLimit! }
-        });
-        item.LimitGroups.Add(new UsageLimitGroup
-        {
-            GroupTitle = "Gemini 4 Argon",
-            Limits = new ObservableCollection<UsageLimitInfo> { item.ArgonLimit! }
         });
         item.LimitGroups.Add(new UsageLimitGroup
         {
@@ -329,36 +316,26 @@ internal static class DetailViewChecks
             "Antigravity: デフォルトで週次制限が表示されていません");
         SaveImage(card, "card-antigravity-1-gemini.png");
 
-        // 2. 1回クリック: Gemini 4 Argon (単一枠表示)
+        // 2. 1回クリック: Claude & GPT (5時間 外部 + 週次 外部)
         switchButton.Command.Execute(null);
         ArrangeCard();
-        Check.Equal("Argon ⇄", pillText.Text, "Antigravity: 2番目のピル表示が Argon ⇄ ではありません");
-        Check.True(Descendants<TextBlock>(card).Any(t => t.Text == "Gemini 4 Argon" && IsShownInCard(t, card)),
-            "Antigravity: Argonモードでカードに Gemini 4 Argon が単一枠表示されていません");
-        Check.True(!Descendants<TextBlock>(card).Any(t => t.Text == "週次制限" && IsShownInCard(t, card)),
-            "Antigravity: Argon単一枠表示時に2段目の週次制限が表示されています");
-        SaveImage(card, "card-antigravity-2-argon.png");
-
-        // 3. 2回クリック: Claude & GPT (5時間 外部 + 週次 外部)
-        switchButton.Command.Execute(null);
-        ArrangeCard();
-        Check.Equal("外部 ⇄", pillText.Text, "Antigravity: 3番目のピル表示が 外部 ⇄ ではありません");
+        Check.Equal("外部 ⇄", pillText.Text, "Antigravity: 2番目のピル表示が 外部 ⇄ ではありません");
         Check.True(Descendants<TextBlock>(card).Any(t => t.Text == "5時間制限 外部" && IsShownInCard(t, card)),
             "Antigravity: 外部モデルモードで5時間制限 外部が表示されていません");
         Check.True(Descendants<TextBlock>(card).Any(t => t.Text == "週次制限 外部" && IsShownInCard(t, card)),
             "Antigravity: 外部モデルモードで週次制限 外部が表示されていません");
-        SaveImage(card, "card-antigravity-3-external.png");
+        SaveImage(card, "card-antigravity-2-external.png");
 
-        // 4. 3回クリック: Gemini に戻る
+        // 3. 2回クリック: Gemini に戻る
         switchButton.Command.Execute(null);
         ArrangeCard();
-        Check.Equal("Gemini ⇄", pillText.Text, "Antigravity: 3回切替後に Gemini ⇄ へ戻っていません");
+        Check.Equal("Gemini ⇄", pillText.Text, "Antigravity: 2回切替後に Gemini ⇄ へ戻っていません");
         Check.True(Descendants<TextBlock>(card).Any(t => t.Text == "5時間制限" && IsShownInCard(t, card)),
-            "Antigravity: 3回切替後に Gemini の5時間制限表示へ戻っていません");
+            "Antigravity: 2回切替後に Gemini の5時間制限表示へ戻っていません");
         Check.True(Descendants<TextBlock>(card).Any(t => t.Text == "週次制限" && IsShownInCard(t, card)),
-            "Antigravity: 3回切替後に Gemini の週次制限表示へ戻っていません");
+            "Antigravity: 2回切替後に Gemini の週次制限表示へ戻っていません");
 
-        // 5. 詳細表示で3グループ枠(Gemini Model / Gemini 4 Argon / Claude & GPT Model)と全5枠が表示されること
+        // 4. 詳細表示で2グループ枠(Gemini Model / Claude & GPT Model)と全4枠が表示されること
         detailView.DataContext = new DetailTestContext(item);
         var scrollViewer = (ScrollViewer)detailView.FindName("DetailScrollViewer");
         scrollViewer.ScrollToTop();
@@ -370,18 +347,18 @@ internal static class DetailViewChecks
         Check.Equal(Visibility.Visible, groupedControl.Visibility, "Antigravity詳細画面: グループ枠表示が非表示です");
         Check.Equal(Visibility.Collapsed, ungroupedControl.Visibility, "Antigravity詳細画面: フラット表示が隠れていません");
 
-        foreach (var expectedGroupTitle in new[] { "Gemini Model", "Gemini 4 Argon", "Claude & GPT Model" })
+        foreach (var expectedGroupTitle in new[] { "Gemini Model", "Claude & GPT Model" })
         {
             Check.True(Descendants<TextBlock>(groupedControl).Any(t => t.Text == expectedGroupTitle && IsShownInCard(t, detailView)),
                 $"Antigravity詳細画面: グループ枠 {expectedGroupTitle} が表示されていません");
         }
-        foreach (var expectedTitle in new[] { "5時間制限", "週次制限", "Gemini 4 Argon", "5時間制限 外部", "週次制限 外部" })
+        foreach (var expectedTitle in new[] { "5時間制限", "週次制限", "5時間制限 外部", "週次制限 外部" })
         {
             Check.True(Descendants<TextBlock>(groupedControl).Any(t => t.Text == expectedTitle && IsShownInCard(t, detailView)),
                 $"Antigravity詳細画面: {expectedTitle} がグループ枠内に表示されていません");
         }
-        SaveImage(detailView, "detail-antigravity-argon.png");
-        Console.WriteLine("成功: Antigravity: Gemini Model / Gemini 4 Argon / Claude & GPT Model のカード3段階切替と詳細3グループ枠表示");
+        SaveImage(detailView, "detail-antigravity-groups.png");
+        Console.WriteLine("成功: Antigravity: Gemini Model / Claude & GPT Model のカード2段階切替と詳細2グループ枠表示");
     }
 
     private static void AssertUsageBreakdownStackedBar(DetailPopupView view)

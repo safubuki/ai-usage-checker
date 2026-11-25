@@ -209,20 +209,13 @@ public static class AiRecommendationService
         {
             case AiServiceType.Gemini:
             {
-                bool primaryIsArgonFallback = item.ArgonLimit != null &&
-                    item.PrimaryLimit.Title.Contains("Argon", StringComparison.OrdinalIgnoreCase);
-                if (!primaryIsArgonFallback && IsLimitValid(item.PrimaryLimit))
+                if (IsLimitValid(item.PrimaryLimit))
                 {
                     var (fh, lt) = SplitFiveHourAndLongTerm(item.PrimaryLimit, item.SecondaryLimit);
                     if (fh != null || lt != null)
                     {
                         yield return new TargetLimits(RecommendationTargetKey.AntigravityGemini, fh, lt, 7.0);
                     }
-                }
-
-                if (IsLimitValid(item.ArgonLimit))
-                {
-                    yield return new TargetLimits(RecommendationTargetKey.AntigravityArgon, null, item.ArgonLimit, 7.0);
                 }
 
                 if (item.HasExternalLimits && (IsLimitValid(item.ExternalFiveHourLimit) || IsLimitValid(item.ExternalWeeklyLimit)))
@@ -573,7 +566,6 @@ public static class AiRecommendationService
     private static (string CardTitle, string SubBadge) SplitTitleAndSubBadge(RecommendationTargetKey key) => key switch
     {
         RecommendationTargetKey.AntigravityGemini => ("Antigravity", "Gemini"),
-        RecommendationTargetKey.AntigravityArgon => ("Antigravity", "Argon"),
         RecommendationTargetKey.AntigravityExternal => ("Antigravity", "外部"),
         RecommendationTargetKey.Claude => ("Claude", ""),
         RecommendationTargetKey.Grok => ("Grok", ""),
@@ -588,7 +580,6 @@ public static class AiRecommendationService
     private static string GetCompactTargetLabel(RecommendationTargetKey key) => key switch
     {
         RecommendationTargetKey.AntigravityGemini => "AGY(Gemini)",
-        RecommendationTargetKey.AntigravityArgon => "AGY(Argon)",
         RecommendationTargetKey.AntigravityExternal => "AGY(外部)",
         RecommendationTargetKey.Claude => "Claude",
         RecommendationTargetKey.GPT => "GPT",
@@ -674,7 +665,6 @@ public static class AiRecommendationService
     private static string GetShortSubName(RecommendationTargetKey key) => key switch
     {
         RecommendationTargetKey.AntigravityGemini => "Gemini",
-        RecommendationTargetKey.AntigravityArgon => "Argon",
         RecommendationTargetKey.AntigravityExternal => "外部",
         _ => RecommendationSettings.GetDisplayName(key)
     };
