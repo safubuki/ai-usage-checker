@@ -24,7 +24,7 @@ internal static class RecommendationTests
         yield return new("おすすめ最適化: 5h制限なし(Grok)は週次ペース配分とリセット直前ブーストで評価", NoFiveHourWeeklyPaceCheck);
         yield return new("おすすめ最適化: リセット日が近いモデルを優先し、遠いモデルは温存する", EarlierResetDatePriorityCheck);
         yield return new("おすすめ最適化: リセット間近は温存ラインを自動解除して使い切り推奨にする", ImminentResetReleasesReserveCheck);
-        yield return new("おすすめ最適化: Antigravityのおすすめ枠変化にカード表示が自動連動し、手動切替は維持される", AntigravityAutoModeSyncCheck);
+        yield return new("おすすめ最適化: Antigravityのおすすめ枠が変わってもカード表示は自動で切り替えず、手動切替だけを反映する", AntigravityNoAutoModeSwitchCheck);
         yield return new("おすすめ最適化: Antigravityの順位バッジは順位の根拠となった枠の表示中だけ出し、次点はAGY(枠名)で示す", AntigravityRankBadgePerPanelCheck);
         yield return new("おすすめ最適化: 優先度5段階(高/やや高/中/やや低/低)・既存設定の互換性と加点の維持", FivePriorityLevelsCheck);
         yield return new("おすすめ最適化: 優先度の効き方「強め」は使いたいAIをまず使い使い過ぎ時だけ下位へ交代・「控えめ」はリセット日も同等に考慮", HigherPriorityFirstUntilOveruseCheck);
@@ -262,7 +262,7 @@ internal static class RecommendationTests
         return Task.CompletedTask;
     }
 
-    private static Task AntigravityAutoModeSyncCheck()
+    private static Task AntigravityNoAutoModeSwitchCheck()
     {
         var items = CreateFullSuite(
             gemini5h: 85, geminiWeekly: 85, ext5h: 80, extWeekly: 80,
@@ -272,37 +272,37 @@ internal static class RecommendationTests
             copilotMonthly: 100);
         var settings = CreateTieredPrioritySettings();
         var agy = items.Single(x => x.ServiceType == AiServiceType.Gemini);
-        AntigravityCardMode? synced = null;
 
-        // 1. 最初は Gemini がおすすめ → Gemini 表示
-        var s1 = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
-        synced = AiRecommendationService.SyncAntigravityCardMode(items, s1, synced);
+        // 1. 最初は Gemini がおすすめ → 既定の Gemini 表示のまま順位バッジも出る
+        AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
         Check.Equal(AntigravityCardMode.Gemini, agy.EffectiveCardMode, "初回はGemini表示になる必要があります");
+        Check.Equal(AntigravityCardMode.Gemini, agy.RecommendedAntigravityMode, "前提: 初回のおすすめ枠がGeminiではありません");
+        Check.True(agy.IsRecommendationBadgeVisible, "Gemini表示中にGemini由来の順位バッジが表示されていません");
 
-        // 2. Gemini が温存ライン(13%)に入り、外部モデル(94%・リセット近) がおすすめに変化 → 自動で外部表示へ切替
+        // 2. Gemini が温存ライン(13%)に入り、外部モデル(94%・リセット近) がおすすめに変化しても表示は Gemini のまま。
+        //    外部由来の順位バッジは隠れ、順位の欠番でユーザーが気づける
         agy.PrimaryLimit.RemainingPercent = 13;
         agy.ExternalFiveHourLimit!.RemainingPercent = 94;
         agy.ExternalWeeklyLimit!.RemainingPercent = 94;
         agy.ExternalWeeklyLimit.ResetAt = BaseNow.AddDays(1.5);
-        var s2 = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
-        synced = AiRecommendationService.SyncAntigravityCardMode(items, s2, synced);
-        Check.Equal(AntigravityCardMode.External, agy.EffectiveCardMode, "外部モデルへおすすめ変化時に自動で外部表示へ切り替わっていません");
-        Check.Equal(AntigravityCardMode.External, agy.RecommendedAntigravityMode, "外部モデル時のおすすめ枠がExternalではありません");
+        AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
+        Check.Equal(AntigravityCardMode.External, agy.RecommendedAntigravityMode, "前提: 外部モデル時のおすすめ枠がExternalではありません");
+        Check.Equal(AntigravityCardMode.Gemini, agy.EffectiveCardMode, "外部モデルへおすすめ変化時に表示が自動で外部へ切り替わりました");
+        Check.True(!agy.IsRecommendationBadgeVisible, "Gemini表示中に外部由来の順位バッジが表示されています");
 
-        // 3. ユーザーが手動で Gemini を覗き見た後、同じおすすめ状態のまま再評価しても勝手に外部へ戻さない
-        agy.CardMode = AntigravityCardMode.Gemini;
-        var s3 = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
-        synced = AiRecommendationService.SyncAntigravityCardMode(items, s3, synced);
-        Check.Equal(AntigravityCardMode.Gemini, agy.EffectiveCardMode, "同じおすすめ枠のままの再評価で手動切替を上書きしました");
+        // 3. ユーザーが手動で外部へ切り替えると順位バッジが出て、再評価しても表示は維持される
+        agy.CycleCardMode();
+        Check.True(agy.IsRecommendationBadgeVisible, "手動で外部表示にした時に順位バッジが表示されていません");
+        AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
+        Check.Equal(AntigravityCardMode.External, agy.EffectiveCardMode, "再評価で手動切替した外部表示を上書きしました");
 
-        // 4. さらに外部モデルが温存(8%)に入り Gemini が回復(90%)しておすすめに変化 → 自動で Gemini 表示へ戻る
-        agy.CardMode = AntigravityCardMode.External;
+        // 4. 外部モデルが温存(8%)に入り Gemini が回復(90%)しておすすめが戻っても、表示は外部のまま
         agy.ExternalFiveHourLimit.RemainingPercent = 8;
         agy.PrimaryLimit.RemainingPercent = 90;
-        var s4 = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
-        synced = AiRecommendationService.SyncAntigravityCardMode(items, s4, synced);
-        Check.Equal(AntigravityCardMode.Gemini, agy.EffectiveCardMode, "Geminiへおすすめ変化時に自動でGemini表示へ切り替わっていません");
-        Check.Equal(AntigravityCardMode.Gemini, agy.RecommendedAntigravityMode, "Gemini時のおすすめ枠がGeminiではありません");
+        AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
+        Check.Equal(AntigravityCardMode.Gemini, agy.RecommendedAntigravityMode, "前提: Gemini時のおすすめ枠がGeminiではありません");
+        Check.Equal(AntigravityCardMode.External, agy.EffectiveCardMode, "Geminiへおすすめ変化時に表示が自動でGeminiへ切り替わりました");
+        Check.True(!agy.IsRecommendationBadgeVisible, "外部表示中にGemini由来の順位バッジが表示されています");
 
         return Task.CompletedTask;
     }

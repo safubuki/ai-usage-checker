@@ -35,7 +35,6 @@ public class MainViewModel : ViewModelBase
     private DateTime _lastCliStatusRefreshUtc = DateTime.MinValue;
     private RecommendationSummary _recommendationSummary = new();
     private AiUsageItem? _recommendedItem;
-    private AntigravityCardMode? _lastAutoSyncedAntigravityMode;
 
     public bool IsStartupLoading
     {
@@ -361,11 +360,8 @@ public class MainViewModel : ViewModelBase
             ? Items.FirstOrDefault(x => x.ServiceType == summary.TopCandidate.ServiceType)
             : null;
 
-        // おすすめモード有効時は、Antigravityのおすすめ枠が変化したタイミングでカード表示も自動切替する
-        // （同じ枠のままの定期更新では、ユーザーが手動で切り替えた表示を上書きしない）
-        _lastAutoSyncedAntigravityMode = AiRecommendationService.SyncAntigravityCardMode(
-            Items, summary, _lastAutoSyncedAntigravityMode);
-
+        // Antigravityカードの表示枠 (Gemini / 外部) はおすすめ枠が変わっても自動では切り替えない。
+        // 気づかないうちに外部表示になり、Geminiが回復したと誤認するのを防ぐため、切替はユーザー操作に限る。
         RecommendationSummary = summary;
     }
 
