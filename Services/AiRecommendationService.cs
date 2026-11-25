@@ -22,27 +22,10 @@ public static class AiRecommendationService
         RegexOptions.Compiled);
 
     /// <summary>
-    /// おすすめモード有効時に、Antigravityカードの表示モードをおすすめ枠の変化に合わせて自動同期する。
-    /// 同じおすすめ枠が継続している間の定期更新では、ユーザーの手動切替を尊重して上書きしない。
+    /// おすすめ順位を評価して各カードへ反映する。
+    /// Antigravity カードの表示枠 (Gemini / 外部) は切り替えない。表示枠はユーザーの手動切替でだけ変わり、
+    /// 順位の根拠になった枠を表示していない間は順位バッジが隠れる (欠番で気づける)。
     /// </summary>
-    public static AntigravityCardMode? SyncAntigravityCardMode(
-        IEnumerable<AiUsageItem> items,
-        RecommendationSummary summary,
-        AntigravityCardMode? lastSyncedMode)
-    {
-        if (!summary.IsEnabled) return null;
-
-        var agyItem = items.FirstOrDefault(x => x.ServiceType == AiServiceType.Gemini);
-        var recommendedMode = agyItem?.RecommendedAntigravityMode;
-        if (agyItem != null && recommendedMode.HasValue && recommendedMode != lastSyncedMode)
-        {
-            agyItem.CardMode = recommendedMode.Value;
-            return recommendedMode;
-        }
-
-        return lastSyncedMode;
-    }
-
     public static RecommendationSummary EvaluateAndApply(
         IReadOnlyList<AiUsageItem> items,
         RecommendationSettings settings,
