@@ -6,8 +6,7 @@ namespace AIUsageChecker.Models;
 public enum AntigravityCardMode
 {
     Gemini = 0,
-    Argon = 1,
-    External = 2
+    External = 1
 }
 
 public class AiUsageItem : ViewModelBase
@@ -35,7 +34,6 @@ public class AiUsageItem : ViewModelBase
     private bool _isRecoveredGlowActive;
     private double? _prevPrimaryPercent;
     private double? _prevSecondaryPercent;
-    private UsageLimitInfo? _argonLimit;
     private UsageLimitInfo? _externalFiveHourLimit;
     private UsageLimitInfo? _externalWeeklyLimit;
     private bool _hasExternalLimits;
@@ -147,13 +145,13 @@ public class AiUsageItem : ViewModelBase
         var primary = CardPrimaryLimit;
         var secondary = CardSecondaryLimit;
 
-        // 週次制限の枯渇判定 (CardSecondaryLimit または 週次制限/ArgonのCardPrimaryLimit)
+        // 週次制限の枯渇判定 (CardSecondaryLimit または 週次制限のCardPrimaryLimit)
         bool weeklyExhausted = false;
         if (secondary != null && secondary.Title.Contains("週次"))
         {
             weeklyExhausted = secondary.RemainingPercent <= 0.0;
         }
-        else if (primary.Title.Contains("週次") || primary.Title.Contains("Argon", StringComparison.OrdinalIgnoreCase) || ServiceType == AiServiceType.Grok)
+        else if (primary.Title.Contains("週次") || ServiceType == AiServiceType.Grok)
         {
             weeklyExhausted = primary.RemainingPercent <= 0.0;
         }
@@ -236,30 +234,11 @@ public class AiUsageItem : ViewModelBase
     }
 
     /// <summary>
-    /// 詳細画面でモデルグループごとに枠で囲んで表示するためのコレクション (Gemini Model / Gemini 4 Argon / Claude &amp; GPT Model 等)。
+    /// 詳細画面でモデルグループごとに枠で囲んで表示するためのコレクション (Gemini Model / Claude &amp; GPT Model 等)。
     /// </summary>
     public ObservableCollection<UsageLimitGroup> LimitGroups => _limitGroups;
 
     public bool HasLimitGroups => _limitGroups.Count > 0;
-
-    /// <summary>
-    /// Gemini 4 Argon の週次制限枠。Antigravityカードの2番目の切替表示および詳細表示で使用する。
-    /// </summary>
-    public UsageLimitInfo? ArgonLimit
-    {
-        get => _argonLimit;
-        set
-        {
-            if (SetProperty(ref _argonLimit, value))
-            {
-                OnPropertyChanged(nameof(HasArgonLimit));
-                OnPropertyChanged(nameof(HasCardModeSwitch));
-                NotifyCardLimitsChanged();
-            }
-        }
-    }
-
-    public bool HasArgonLimit => _argonLimit != null;
 
     /// <summary>
     /// 外部モデル(Claude / GPT)の5時間制限。Antigravityカードの切替表示で使用する。
@@ -302,12 +281,12 @@ public class AiUsageItem : ViewModelBase
     }
 
     /// <summary>
-    /// カード上で表示対象切替ボタンを出せるか (Argon枠または外部モデル枠がある場合)。
+    /// カード上で表示対象切替ボタンを出せるか (外部モデル枠がある場合)。
     /// </summary>
-    public bool HasCardModeSwitch => HasArgonLimit || HasExternalLimits;
+    public bool HasCardModeSwitch => HasExternalLimits;
 
     /// <summary>
-    /// カードで選択されている表示モード (既定: Gemini -> Argon -> External の順で切替)。
+    /// カードで選択されている表示モード (既定: Gemini と External を切替)。
     /// </summary>
     public AntigravityCardMode CardMode
     {
@@ -327,8 +306,6 @@ public class AiUsageItem : ViewModelBase
     /// </summary>
     public AntigravityCardMode EffectiveCardMode => _cardMode switch
     {
-        AntigravityCardMode.Gemini => AntigravityCardMode.Gemini,
-        AntigravityCardMode.Argon when HasArgonLimit => AntigravityCardMode.Argon,
         AntigravityCardMode.External when HasExternalLimits => AntigravityCardMode.External,
         _ => AntigravityCardMode.Gemini
     };
@@ -347,37 +324,27 @@ public class AiUsageItem : ViewModelBase
     public RelayCommand CycleCardModeCommand => _cycleCardModeCommand ??= new RelayCommand(CycleCardMode);
 
     /// <summary>
-    /// Gemini (5h+週次) -> Gemini 4 Argon -> Claude &amp; GPT (5h+週次) の順で表示対象を切り替える。
+    /// Gemini (5h+週次) と Claude &amp; GPT (5h+週次) の表示対象を切り替える。
     /// </summary>
     public void CycleCardMode()
     {
-        var modes = new System.Collections.Generic.List<AntigravityCardMode>
-        {
-            AntigravityCardMode.Gemini
-        };
-        if (HasArgonLimit) modes.Add(AntigravityCardMode.Argon);
-        if (HasExternalLimits) modes.Add(AntigravityCardMode.External);
+        if (!HasExternalLimits) return;
 
-        if (modes.Count <= 1) return;
-
-        var current = EffectiveCardMode;
-        var index = modes.IndexOf(current);
-        var nextIndex = (index + 1) % modes.Count;
-        CardMode = modes[nextIndex];
+        CardMode = EffectiveCardMode == AntigravityCardMode.Gemini
+            ? AntigravityCardMode.External
+            : AntigravityCardMode.Gemini;
     }
 
-    /// <summary>カード上段(または単一枠)に表示する制限 (切替状態に応じて Argon / Gemini / 外部モデル)</summary>
+    /// <summary>カード上段(または単一枠)に表示する制限 (切替状態に応じて Gemini / 外部モデル)</summary>
     public UsageLimitInfo CardPrimaryLimit => EffectiveCardMode switch
     {
-        AntigravityCardMode.Argon => ArgonLimit!,
         AntigravityCardMode.External => (ExternalFiveHourLimit ?? ExternalWeeklyLimit)!,
         _ => PrimaryLimit
     };
 
-    /// <summary>カード下段に表示する制限 (Argon時はnullで単一表示、Gemini / 外部モデル時は週次制限)</summary>
+    /// <summary>カード下段に表示する制限 (Gemini / 外部モデル時は週次制限)</summary>
     public UsageLimitInfo? CardSecondaryLimit => EffectiveCardMode switch
     {
-        AntigravityCardMode.Argon => null,
         AntigravityCardMode.External => ExternalFiveHourLimit != null ? ExternalWeeklyLimit : null,
         _ => SecondaryLimit
     };
@@ -385,7 +352,6 @@ public class AiUsageItem : ViewModelBase
     /// <summary>切替ボタンに表示する現在の表示対象</summary>
     public string CardModeLabel => EffectiveCardMode switch
     {
-        AntigravityCardMode.Argon => "Argon",
         AntigravityCardMode.External => "外部",
         _ => "Gemini"
     };
@@ -479,7 +445,7 @@ public class AiUsageItem : ViewModelBase
 
     /// <summary>
     /// 順位バッジを表示するか。Antigravity のように表示枠を切り替えられるカードでは、
-    /// 順位の根拠となった枠 (例: Argon) を表示している時だけバッジを出し、他の枠では隠す。
+    /// 順位の根拠となった枠 (例: 外部) を表示している時だけバッジを出し、他の枠では隠す。
     /// </summary>
     public bool IsRecommendationBadgeVisible =>
         HasRecommendationRank

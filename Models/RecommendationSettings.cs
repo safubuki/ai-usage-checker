@@ -31,12 +31,12 @@ public enum RecommendationPriorityWeight
 }
 
 /// <summary>
-/// おすすめAI判定の個別ターゲット識別子
+/// おすすめAI判定の個別ターゲット識別子。
+/// settings.json には数値で保存されるため、既存キーの値は変えない（1 は廃止された旧枠の欠番）。
 /// </summary>
 public enum RecommendationTargetKey
 {
     AntigravityGemini = 0,
-    AntigravityArgon = 1,
     AntigravityExternal = 2,
     Claude = 3,
     Grok = 4,
@@ -79,7 +79,7 @@ public class RecommendationSettings
     public int FiveHourReservePercent { get; set; } = 15;
 
     /// <summary>
-    /// 週次・月次枠の温存ライン (%)。5時間枠がないモデル（Grok / Argon / Copilot等）も含め、最終予備として残す目安。
+    /// 週次・月次枠の温存ライン (%)。5時間枠がないモデル（Grok / Copilot等）も含め、最終予備として残す目安。
     /// </summary>
     public int WeeklyReservePercent { get; set; } = 10;
 
@@ -93,7 +93,6 @@ public class RecommendationSettings
     public static List<RecommendationTargetConfig> CreateDefaultTargets() =>
     [
         new() { Key = RecommendationTargetKey.AntigravityGemini, IsEnabled = true, Priority = RecommendationPriority.Medium },
-        new() { Key = RecommendationTargetKey.AntigravityArgon, IsEnabled = true, Priority = RecommendationPriority.Medium },
         new() { Key = RecommendationTargetKey.AntigravityExternal, IsEnabled = true, Priority = RecommendationPriority.Medium },
         new() { Key = RecommendationTargetKey.Claude, IsEnabled = true, Priority = RecommendationPriority.Medium },
         new() { Key = RecommendationTargetKey.GPT, IsEnabled = true, Priority = RecommendationPriority.Medium },
@@ -136,7 +135,6 @@ public class RecommendationSettings
     public static string GetDisplayName(RecommendationTargetKey key) => key switch
     {
         RecommendationTargetKey.AntigravityGemini => "Antigravity (Gemini)",
-        RecommendationTargetKey.AntigravityArgon => "Antigravity (Argon)",
         RecommendationTargetKey.AntigravityExternal => "Antigravity (外部)",
         RecommendationTargetKey.Claude => "Claude",
         RecommendationTargetKey.Grok => "Grok",
@@ -148,7 +146,6 @@ public class RecommendationSettings
     public static string GetWindowSummary(RecommendationTargetKey key) => key switch
     {
         RecommendationTargetKey.AntigravityGemini => "5h + 週次",
-        RecommendationTargetKey.AntigravityArgon => "週次のみ",
         RecommendationTargetKey.AntigravityExternal => "5h + 週次",
         RecommendationTargetKey.Claude => "5h + 週次",
         RecommendationTargetKey.Grok => "週次のみ",
@@ -160,7 +157,6 @@ public class RecommendationSettings
     public static AiServiceType GetServiceType(RecommendationTargetKey key) => key switch
     {
         RecommendationTargetKey.AntigravityGemini or
-        RecommendationTargetKey.AntigravityArgon or
         RecommendationTargetKey.AntigravityExternal => AiServiceType.Gemini,
         RecommendationTargetKey.Claude => AiServiceType.Claude,
         RecommendationTargetKey.Grok => AiServiceType.Grok,
@@ -172,7 +168,6 @@ public class RecommendationSettings
     public static AntigravityCardMode? GetAntigravityMode(RecommendationTargetKey key) => key switch
     {
         RecommendationTargetKey.AntigravityGemini => AntigravityCardMode.Gemini,
-        RecommendationTargetKey.AntigravityArgon => AntigravityCardMode.Argon,
         RecommendationTargetKey.AntigravityExternal => AntigravityCardMode.External,
         _ => null
     };

@@ -227,7 +227,7 @@
                         </Grid>
                     </StackPanel>
 
-                    <!-- パターンB: 単一制限表示 (Gemini 4 Argon, Grok, Copilot, Claude 等) -->
+                    <!-- パターンB: 単一制限表示 (Grok, Copilot, Claude 等) -->
                     <Grid Visibility="{Binding CardSecondaryLimit, Converter={StaticResource NullToVisibilityConverter}, ConverterParameter=Inverse}" 
                           VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
@@ -297,7 +297,7 @@
                         </TextBlock.Style>
                     </TextBlock>
 
-                    <!-- モデル切替枠がある場合 (Antigravity): [Gemini ⇄ / Argon ⇄ / 外部 ⇄] 切替ピル + 詳細 ↗
+                    <!-- モデル切替枠がある場合 (Antigravity): [Gemini ⇄ / 外部 ⇄] 切替ピル + 詳細 ↗
                          Button は ButtonBase 派生のため、押してもカードの詳細表示・ドラッグは発生しない -->
                     <StackPanel Grid.Column="1" 
                                 Orientation="Horizontal" 
@@ -308,7 +308,7 @@
                                 Command="{Binding CycleCardModeCommand}"
                                 Cursor="Hand"
                                 Margin="0,0,4,0"
-                                ToolTip="表示切替: Gemini → Gemini 4 Argon → Claude &amp; GPT">
+                                ToolTip="表示切替: Gemini ⇄ Claude &amp; GPT">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="Pill"
@@ -324,11 +324,6 @@
                                                    Foreground="#BFDBFE"/>
                                     </Border>
                                     <ControlTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding EffectiveCardMode}" Value="Argon">
-                                            <Setter TargetName="Pill" Property="Background" Value="#2A1F4D"/>
-                                            <Setter TargetName="Pill" Property="BorderBrush" Value="#A78BFA"/>
-                                            <Setter TargetName="PillText" Property="Foreground" Value="#DDD6FE"/>
-                                        </DataTrigger>
                                         <DataTrigger Binding="{Binding EffectiveCardMode}" Value="External">
                                             <Setter TargetName="Pill" Property="Background" Value="#4A2E1C"/>
                                             <Setter TargetName="Pill" Property="BorderBrush" Value="#DE8B59"/>

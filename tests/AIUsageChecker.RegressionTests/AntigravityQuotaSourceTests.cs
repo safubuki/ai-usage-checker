@@ -23,7 +23,7 @@ internal static class AntigravityQuotaSourceTests
         }
         yield return new("Antigravity: 旧オブジェクトキャッシュの取得元は不明と表示", () => LegacyCacheAsync(isArray: false));
         yield return new("Antigravity: 旧配列キャッシュの取得元は不明と表示", () => LegacyCacheAsync(isArray: true));
-        yield return new("Antigravity: Gemini 4 Argon取得・3段階カード切替・詳細表示順序", ArgonAndCardModeSwitchAsync);
+        yield return new("Antigravity: Gemini/外部モデルの2段階カード切替・詳細表示順序", GeminiAndExternalCardModeSwitchAsync);
     }
 
     private static AiUsageItem CreateItem() => new()
@@ -195,7 +195,7 @@ internal static class AntigravityQuotaSourceTests
         CheckSource(item, "取得失敗（前回の取得元：不明）");
     }
 
-    private static async Task ArgonAndCardModeSwitchAsync()
+    private static async Task GeminiAndExternalCardModeSwitchAsync()
     {
         using var temp = new TemporaryDirectory();
         var fetcher = new FakeUsageFetcher(temp.FilePath("cache.json"))
@@ -219,14 +219,6 @@ internal static class AntigravityQuotaSourceTests
                         new QuotaBucket { BucketId = "3p-weekly", DisplayName = "Weekly Limit Remaining", Window = "weekly", RemainingFraction = 0.70 },
                         new QuotaBucket { BucketId = "3p-5h", DisplayName = "Five Hour Limit Remaining", Window = "5h", RemainingFraction = 0.60 }
                     ]
-                },
-                new QuotaGroup
-                {
-                    DisplayName = "Gemini 4 Argon",
-                    Buckets =
-                    [
-                        new QuotaBucket { BucketId = "gemini-argon-wtu-weekly", DisplayName = "Gemini 4 Argon Weekly Limit", Window = "weekly", RemainingFraction = 0.93 }
-                    ]
                 }
             ]
         };
@@ -234,7 +226,6 @@ internal static class AntigravityQuotaSourceTests
         var item = CreateItem();
         await fetcher.FetchUsageAsync(item);
 
-        Check.True(item.HasArgonLimit, "Gemini 4 Argon の制限枠を取得できていません");
         Check.True(item.HasExternalLimits, "Claude & GPT の外部制限枠を取得できていません");
         Check.True(item.HasCardModeSwitch, "カード表示切替が有効になっていません");
 
@@ -247,17 +238,9 @@ internal static class AntigravityQuotaSourceTests
         Check.Equal("週次制限", item.CardSecondaryLimit!.Title, "デフォルトのカード下段が週次制限ではありません");
         Check.Equal(100d, item.CardSecondaryLimit.RemainingPercent, "Gemini 週次制限の残量が一致しません");
 
-        // 2. 1回切り替え: Gemini 4 Argon (単一枠) を表示
+        // 2. 1回切り替え: Claude & GPT モデルの 5時間と週次を表示
         item.CycleCardMode();
-        Check.Equal(AntigravityCardMode.Argon, item.EffectiveCardMode, "2番目のモードが Gemini 4 Argon ではありません");
-        Check.Equal("Argon", item.CardModeLabel, "Argonモード時の切替ラベルが一致しません");
-        Check.Equal("Gemini 4 Argon", item.CardPrimaryLimit.Title, "Argonモードのカード主枠タイトルが Gemini 4 Argon ではありません");
-        Check.Equal(93d, item.CardPrimaryLimit.RemainingPercent, "Gemini 4 Argon の残量が一致しません");
-        Check.True(item.CardSecondaryLimit == null, "Argon表示時は単一枠(CardSecondaryLimit == null)である必要があります");
-
-        // 3. 2回切り替え: Claude & GPT モデルの 5時間と週次を表示
-        item.CycleCardMode();
-        Check.Equal(AntigravityCardMode.External, item.EffectiveCardMode, "3番目のモードが External (Claude & GPT) ではありません");
+        Check.Equal(AntigravityCardMode.External, item.EffectiveCardMode, "2番目のモードが External (Claude & GPT) ではありません");
         Check.Equal("外部", item.CardModeLabel, "外部モデルモード時の切替ラベルが一致しません");
         Check.Equal("5時間制限 外部", item.CardPrimaryLimit.Title, "外部モデルモード上段が5時間制限 外部ではありません");
         Check.Equal(60d, item.CardPrimaryLimit.RemainingPercent, "外部モデル 5時間制限の残量が一致しません");
@@ -265,34 +248,31 @@ internal static class AntigravityQuotaSourceTests
         Check.Equal("週次制限 外部", item.CardSecondaryLimit!.Title, "外部モデルモード下段が週次制限 外部ではありません");
         Check.Equal(70d, item.CardSecondaryLimit.RemainingPercent, "外部モデル 週次制限の残量が一致しません");
 
-        // 4. 3回切り替え: 再び Gemini に戻る
+        // 3. 2回切り替え: 再び Gemini に戻る
         item.CycleCardMode();
-        Check.Equal(AntigravityCardMode.Gemini, item.EffectiveCardMode, "3回切替後に Gemini へ戻っていません");
+        Check.Equal(AntigravityCardMode.Gemini, item.EffectiveCardMode, "2回切替後に Gemini へ戻っていません");
         Check.True(item.CardSecondaryLimit != null, "Gemini復帰時に2段表示(5時間+週次)へ戻っていません");
 
-        // 5. 詳細表示 (AllLimits および LimitGroups) でも全5枠・3グループが順番通り構成されること
-        Check.Equal(5, item.AllLimits.Count, "詳細表示用の AllLimits に5枠すべてが含まれていません");
+        // 4. 詳細表示 (AllLimits および LimitGroups) でも全4枠・2グループが順番通り構成されること
+        Check.Equal(4, item.AllLimits.Count, "詳細表示用の AllLimits に4枠すべてが含まれていません");
         Check.Equal("5時間制限", item.AllLimits[0].Title, "詳細表示1番目が Gemini 5時間制限 ではありません");
         Check.Equal("週次制限", item.AllLimits[1].Title, "詳細表示2番目が Gemini 週次制限 ではありません");
-        Check.Equal("Gemini 4 Argon", item.AllLimits[2].Title, "詳細表示3番目が Gemini 4 Argon ではありません");
-        Check.Equal("5時間制限 外部", item.AllLimits[3].Title, "詳細表示4番目が 5時間制限 外部 ではありません");
-        Check.Equal("週次制限 外部", item.AllLimits[4].Title, "詳細表示5番目が 週次制限 外部 ではありません");
+        Check.Equal("5時間制限 外部", item.AllLimits[2].Title, "詳細表示3番目が 5時間制限 外部 ではありません");
+        Check.Equal("週次制限 外部", item.AllLimits[3].Title, "詳細表示4番目が 週次制限 外部 ではありません");
 
         Check.True(item.HasLimitGroups, "詳細表示用の LimitGroups が有効になっていません");
-        Check.Equal(3, item.LimitGroups.Count, "詳細表示用の LimitGroups が3グループではありません");
+        Check.Equal(2, item.LimitGroups.Count, "詳細表示用の LimitGroups が2グループではありません");
         Check.Equal("Gemini Model", item.LimitGroups[0].GroupTitle, "1番目のグループ名が Gemini Model ではありません");
         Check.Equal(2, item.LimitGroups[0].Limits.Count, "Gemini Model グループの枠数が2ではありません");
-        Check.Equal("Gemini 4 Argon", item.LimitGroups[1].GroupTitle, "2番目のグループ名が Gemini 4 Argon ではありません");
-        Check.Equal(1, item.LimitGroups[1].Limits.Count, "Gemini 4 Argon グループの枠数が1ではありません");
-        Check.Equal("Claude & GPT Model", item.LimitGroups[2].GroupTitle, "3番目のグループ名が Claude & GPT Model ではありません");
-        Check.Equal(2, item.LimitGroups[2].Limits.Count, "Claude & GPT Model グループの枠数が2ではありません");
+        Check.Equal("Claude & GPT Model", item.LimitGroups[1].GroupTitle, "2番目のグループ名が Claude & GPT Model ではありません");
+        Check.Equal(2, item.LimitGroups[1].Limits.Count, "Claude & GPT Model グループの枠数が2ではありません");
 
         var quota = fetcher.AgyResponse;
         var remaining = item.AllLimits.Select(limit => limit.RemainingPercent).ToArray();
         fetcher.AgyResponse = null;
         await fetcher.FetchUsageAsync(item);
         Check.True(item.CliInfo.HasUsageError, "前回値を最新として扱っています");
-        Check.Equal(3, item.LimitGroups.Count, "一時的な取得失敗でモデルグループを消しました");
+        Check.Equal(2, item.LimitGroups.Count, "一時的な取得失敗でモデルグループを消しました");
         Check.True(item.AllLimits.Select(limit => limit.RemainingPercent).SequenceEqual(remaining), "前回の残量が変わりました");
         Check.True(item.AllLimits.All(limit => limit.ResetTimeText.StartsWith("前回 ")), "切替先の枠に前回表示がありません");
         fetcher.AgyResponse = quota;

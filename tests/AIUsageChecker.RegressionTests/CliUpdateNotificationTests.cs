@@ -481,18 +481,7 @@ internal static class CliUpdateNotificationTests
             Layout();
             Check.Equal(Visibility.Visible, recContainer.Visibility, "おすすめモード再ON時に右下パネルが復活しません");
 
-            // Argon / 外部 のサブバッジ + アイコン表示の描画確認 (配色はシアン系で固定)
-            context.RecommendedSubBadge = "Argon";
-            context.RecommendedQuotaSummary = "週次 94%";
-            context.RecommendedStatusNote = "5h制限なし・残4.4日";
-            Layout();
-            bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(root);
-            encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            using (var stream = File.Create(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../artifacts/main-recommendation-argon.png"))))
-                encoder.Save(stream);
-
+            // 外部モデルのサブバッジ + アイコン表示の描画確認 (配色はシアン系で固定)
             context.RecommendedSubBadge = "外部";
             context.RecommendedQuotaSummary = "5h 80% / 週次 85%";
             context.RecommendedStatusNote = "残3.5日・優先消化";
@@ -593,7 +582,7 @@ internal static class CliUpdateNotificationTests
         public bool HasRecommendedSubBadge => !string.IsNullOrEmpty(RecommendedSubBadge);
         public string RecommendedQuotaSummary { get => _recommendedQuotaSummary; set => SetProperty(ref _recommendedQuotaSummary, value); }
         public string RecommendedStatusNote { get => _recommendedStatusNote; set => SetProperty(ref _recommendedStatusNote, value); }
-        public string RecommendedNextCandidatesText => "2. Claude / 3. AGY(Argon)";
+        public string RecommendedNextCandidatesText => "2. Claude / 3. AGY(外部)";
         public RecommendationSettingsViewModel RecommendationSettingsVm { get; } = new(new RecommendationSettings(), () => { });
         public MainWindowContext(CliUpdateNotificationViewModel notification)
         {

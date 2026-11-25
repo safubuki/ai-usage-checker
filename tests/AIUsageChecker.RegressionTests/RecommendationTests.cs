@@ -21,7 +21,7 @@ internal static class RecommendationTests
         yield return new("おすすめ最適化: 通常時はAntigravity/Claude優先・GPTはGrokより上位・OFFのCopilotは対象外", NormalPriorityOrderCheck);
         yield return new("おすすめ最適化: 5時間枠が温存ライン(15%)以下で次のAIへバトンタッチ", FiveHourReserveSwitchCheck);
         yield return new("おすすめ最適化: メイン勢が温存/枯渇したらGPTが自動で1位に浮上", GptPinchHitterCheck);
-        yield return new("おすすめ最適化: 5h制限なし(Grok/Argon)は週次ペース配分とリセット直前ブーストで評価", NoFiveHourWeeklyPaceCheck);
+        yield return new("おすすめ最適化: 5h制限なし(Grok)は週次ペース配分とリセット直前ブーストで評価", NoFiveHourWeeklyPaceCheck);
         yield return new("おすすめ最適化: リセット日が近いモデルを優先し、遠いモデルは温存する", EarlierResetDatePriorityCheck);
         yield return new("おすすめ最適化: リセット間近は温存ラインを自動解除して使い切り推奨にする", ImminentResetReleasesReserveCheck);
         yield return new("おすすめ最適化: Antigravityのおすすめ枠変化にカード表示が自動連動し、手動切替は維持される", AntigravityAutoModeSyncCheck);
@@ -41,12 +41,12 @@ internal static class RecommendationTests
         Check.Equal(10, settings.WeeklyReservePercent, "週次枠の温存ライン既定値が10%ではありません");
 
         Check.True(settings.GetTargetConfig(RecommendationTargetKey.AntigravityGemini).IsEnabled, "Antigravity(Gemini)が既定ONではありません");
-        Check.True(settings.GetTargetConfig(RecommendationTargetKey.AntigravityArgon).IsEnabled, "Antigravity(Argon)が既定ONではありません");
         Check.True(settings.GetTargetConfig(RecommendationTargetKey.AntigravityExternal).IsEnabled, "Antigravity(外部)が既定ONではありません");
         Check.True(settings.GetTargetConfig(RecommendationTargetKey.Claude).IsEnabled, "Claudeが既定ONではありません");
         Check.True(settings.GetTargetConfig(RecommendationTargetKey.Grok).IsEnabled, "Grokが既定ONではありません");
         Check.True(settings.GetTargetConfig(RecommendationTargetKey.GPT).IsEnabled, "GPTが既定ONではありません");
         Check.True(settings.GetTargetConfig(RecommendationTargetKey.Copilot).IsEnabled, "Copilotが既定ONではありません");
+        Check.Equal(6, settings.Targets.Count, "既定の対象AI件数が6件ではありません");
 
         foreach (var target in settings.Targets)
         {
@@ -60,27 +60,22 @@ internal static class RecommendationTests
             System.Text.Json.JsonSerializer.Serialize(new RecommendationSettings { PriorityWeight = RecommendationPriorityWeight.Mild }))!;
         Check.Equal(RecommendationPriorityWeight.Mild, balancedFile.PriorityWeight, "「控えめ」が保存・読込で維持されません");
 
-        // 保存済み設定 (例: Claude=高, Grok=低) は既定値で上書きされず、そのまま維持される
-        var saved = new RecommendationSettings
-        {
-            Targets =
-            [
-                new() { Key = RecommendationTargetKey.Claude, IsEnabled = true, Priority = RecommendationPriority.High },
-                new() { Key = RecommendationTargetKey.Grok, IsEnabled = true, Priority = RecommendationPriority.Low }
-            ]
-        };
-        saved.EnsureDefaults();
-        Check.Equal(RecommendationPriority.High, saved.GetTargetConfig(RecommendationTargetKey.Claude).Priority, "保存済みのClaude=高が既定値で上書きされました");
-        Check.Equal(RecommendationPriority.Low, saved.GetTargetConfig(RecommendationTargetKey.Grok).Priority, "保存済みのGrok=低が既定値で上書きされました");
-        Check.Equal(RecommendationPriority.Medium, saved.GetTargetConfig(RecommendationTargetKey.GPT).Priority, "未保存のGPTが既定値(中)で補完されていません");
-        Check.Equal(7, saved.Targets.Count, "不足ターゲットが補完されていません");
+        // 旧設定ファイルに廃止されたキー(Key=1)が残っていても安全に除外され、他の保存済み設定がズレずに維持される
+        var legacyWithRemovedKey = System.Text.Json.JsonSerializer.Deserialize<RecommendationSettings>(
+            "{\"IsEnabled\":true,\"Targets\":[{\"Key\":1,\"IsEnabled\":true,\"Priority\":2},{\"Key\":2,\"IsEnabled\":false,\"Priority\":1},{\"Key\":3,\"IsEnabled\":true,\"Priority\":2},{\"Key\":4,\"IsEnabled\":true,\"Priority\":0}]}")!;
+        legacyWithRemovedKey.EnsureDefaults();
+        Check.Equal(6, legacyWithRemovedKey.Targets.Count, "廃止キーを含む旧設定が6件に正規化されていません");
+        Check.True(!legacyWithRemovedKey.GetTargetConfig(RecommendationTargetKey.AntigravityExternal).IsEnabled, "旧設定のAntigravity(外部)OFFがズレました");
+        Check.Equal(RecommendationPriority.High, legacyWithRemovedKey.GetTargetConfig(RecommendationTargetKey.Claude).Priority, "旧設定のClaude=高がズレました");
+        Check.Equal(RecommendationPriority.Low, legacyWithRemovedKey.GetTargetConfig(RecommendationTargetKey.Grok).Priority, "旧設定のGrok=低がズレました");
+        Check.Equal(RecommendationPriority.Medium, legacyWithRemovedKey.GetTargetConfig(RecommendationTargetKey.GPT).Priority, "未保存のGPTが既定値(中)で補完されていません");
         return Task.CompletedTask;
     }
 
     private static Task NormalPriorityOrderCheck()
     {
         var items = CreateFullSuite(
-            gemini5h: 90, geminiWeekly: 90, argonWeekly: 90, ext5h: 90, extWeekly: 90,
+            gemini5h: 90, geminiWeekly: 90, ext5h: 90, extWeekly: 90,
             claude5h: 80, claudeWeekly: 90,
             grokWeekly: 90,
             gpt5h: 100, gptWeekly: 100,
@@ -110,7 +105,7 @@ internal static class RecommendationTests
     {
         // Claude は 5h 残14% (温存ライン15%以下) → 他モデルへバトンタッチ
         var items = CreateFullSuite(
-            gemini5h: 75, geminiWeekly: 80, argonWeekly: 80, ext5h: 70, extWeekly: 80,
+            gemini5h: 75, geminiWeekly: 80, ext5h: 70, extWeekly: 80,
             claude5h: 14, claudeWeekly: 90,
             grokWeekly: 85,
             gpt5h: 100, gptWeekly: 95,
@@ -129,15 +124,16 @@ internal static class RecommendationTests
         Check.True(gpt.RecommendationRank < claude.RecommendationRank,
             "5h温存ライン以下のClaudeが快適なGPTより上位に残っています");
 
-        // Geminiが5h温存ライン以下、Argonがリセット間近かつ余裕たっぷり → Argonが1位になること
+        // Geminiが5h温存ライン以下、外部モデルがリセット間近かつ余裕たっぷり → 外部モデルが1位になること
         var agy = items.Single(x => x.ServiceType == AiServiceType.Gemini);
         agy.PrimaryLimit.RemainingPercent = 13;
-        agy.ArgonLimit!.RemainingPercent = 94;
-        agy.ArgonLimit.ResetAt = BaseNow.AddDays(1.5);
-        var summaryArgon = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
-        Check.Equal(RecommendationTargetKey.AntigravityArgon, summaryArgon.TopCandidate!.TargetKey,
-            "Gemini温存・Argonリセット近時にArgonが1位になっていません");
-        Check.Equal(AntigravityCardMode.Argon, agy.RecommendedAntigravityMode, "Argon 1位時のおすすめ枠がArgonではありません");
+        agy.ExternalFiveHourLimit!.RemainingPercent = 94;
+        agy.ExternalWeeklyLimit!.RemainingPercent = 94;
+        agy.ExternalWeeklyLimit.ResetAt = BaseNow.AddDays(1.5);
+        var summaryExternal = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
+        Check.Equal(RecommendationTargetKey.AntigravityExternal, summaryExternal.TopCandidate!.TargetKey,
+            "Gemini温存・外部モデルリセット近時に外部モデルが1位になっていません");
+        Check.Equal(AntigravityCardMode.External, agy.RecommendedAntigravityMode, "外部モデル1位時のおすすめ枠がExternalではありません");
         return Task.CompletedTask;
     }
 
@@ -145,7 +141,7 @@ internal static class RecommendationTests
     {
         // Antigravity 全枠・Claude・Grok がすべて温存ライン以下または枯渇 → 低優先のGPTが自動で1位に浮上
         var items = CreateFullSuite(
-            gemini5h: 10, geminiWeekly: 60, argonWeekly: 10, ext5h: 0, extWeekly: 50,
+            gemini5h: 10, geminiWeekly: 60, ext5h: 0, extWeekly: 50,
             claude5h: 12, claudeWeekly: 40,
             grokWeekly: 8,
             gpt5h: 95, gptWeekly: 90,
@@ -166,7 +162,7 @@ internal static class RecommendationTests
     {
         // ケース1: Grok があと12時間でリセットなのに75%余っている（使い切りブースト）、メイン勢はあと6日で週次35%（ペース厳しめ）
         var items = CreateFullSuite(
-            gemini5h: 60, geminiWeekly: 35, argonWeekly: 35, ext5h: 60, extWeekly: 35,
+            gemini5h: 60, geminiWeekly: 35, ext5h: 60, extWeekly: 35,
             claude5h: 60, claudeWeekly: 35,
             grokWeekly: 75,
             gpt5h: 90, gptWeekly: 50,
@@ -181,24 +177,24 @@ internal static class RecommendationTests
         Check.Equal(RecommendationTargetKey.Grok, summary.TopCandidate!.TargetKey,
             $"リセット間近で大幅余剰のGrokが1位に浮上していません: {summary.TopCandidate.DisplayName}");
 
-        // ケース2: Argon があと5日あるのに残8%（週次温存ライン10%以下）→ 温存扱い
+        // ケース2: Grok があと5日あるのに残8%（週次温存ライン10%以下）→ 温存扱い
         var items2 = CreateFullSuite(
-            gemini5h: 0, geminiWeekly: 50, argonWeekly: 8, ext5h: 0, extWeekly: 50,
+            gemini5h: 0, geminiWeekly: 50, ext5h: 0, extWeekly: 50,
             claude5h: 0, claudeWeekly: 50,
-            grokWeekly: 60,
+            grokWeekly: 8,
             gpt5h: 80, gptWeekly: 80,
             copilotMonthly: 100,
             defaultDaysLeft: 5.0);
         var summary2 = AiRecommendationService.EvaluateAndApply(items2, settings, BaseNow);
-        var argonEntry = summary2.RankedCandidates.Single(c => c.TargetKey == RecommendationTargetKey.AntigravityArgon);
-        Check.True(argonEntry.IsReserveZone, "残り5日で残8%のArgonが温存ゾーンになっていません");
+        var grokEntry = summary2.RankedCandidates.Single(c => c.TargetKey == RecommendationTargetKey.Grok);
+        Check.True(grokEntry.IsReserveZone, "残り5日で残8%のGrokが温存ゾーンになっていません");
 
-        // ケース3: Argon のリセットまであと18時間（24時間以内）なら残8%でも温存解除されて使い切り可能
-        var agy = items2.Single(x => x.ServiceType == AiServiceType.Gemini);
-        agy.ArgonLimit!.ResetAt = BaseNow.AddHours(18);
+        // ケース3: Grok のリセットまであと18時間（24時間以内）なら残8%でも温存解除されて使い切り可能
+        var grok = items2.Single(x => x.ServiceType == AiServiceType.Grok);
+        grok.PrimaryLimit.ResetAt = BaseNow.AddHours(18);
         var summary3 = AiRecommendationService.EvaluateAndApply(items2, settings, BaseNow);
-        var argonImminent = summary3.RankedCandidates.Single(c => c.TargetKey == RecommendationTargetKey.AntigravityArgon);
-        Check.True(!argonImminent.IsReserveZone, "リセット24時間以内のArgonが温存解除されていません");
+        var grokImminent = summary3.RankedCandidates.Single(c => c.TargetKey == RecommendationTargetKey.Grok);
+        Check.True(!grokImminent.IsReserveZone, "リセット24時間以内のGrokが温存解除されていません");
 
         return Task.CompletedTask;
     }
@@ -207,7 +203,7 @@ internal static class RecommendationTests
     {
         // Antigravity(Gemini) はリセットまで6日(残100%)、Claude はリセットまで2日(残60%) → リセットが近い Claude が1位になること
         var items = CreateFullSuite(
-            gemini5h: 100, geminiWeekly: 100, argonWeekly: 100, ext5h: 100, extWeekly: 100,
+            gemini5h: 100, geminiWeekly: 100, ext5h: 100, extWeekly: 100,
             claude5h: 80, claudeWeekly: 60,
             grokWeekly: 100,
             gpt5h: 100, gptWeekly: 100,
@@ -231,7 +227,7 @@ internal static class RecommendationTests
         // ケース1: Claude は週次リセットまであと16時間・残50%だが、5h枠が12%(温存ライン15%以下)
         // → 週次リセットが24時間以内なので5h温存ラインが自動解除され、使い切り推奨で1位に浮上する
         var items = CreateFullSuite(
-            gemini5h: 90, geminiWeekly: 90, argonWeekly: 90, ext5h: 90, extWeekly: 90,
+            gemini5h: 90, geminiWeekly: 90, ext5h: 90, extWeekly: 90,
             claude5h: 12, claudeWeekly: 50,
             grokWeekly: 90,
             gpt5h: 95, gptWeekly: 95,
@@ -269,7 +265,7 @@ internal static class RecommendationTests
     private static Task AntigravityAutoModeSyncCheck()
     {
         var items = CreateFullSuite(
-            gemini5h: 85, geminiWeekly: 85, argonWeekly: 90, ext5h: 80, extWeekly: 80,
+            gemini5h: 85, geminiWeekly: 85, ext5h: 80, extWeekly: 80,
             claude5h: 60, claudeWeekly: 60,
             grokWeekly: 50,
             gpt5h: 50, gptWeekly: 50,
@@ -283,38 +279,39 @@ internal static class RecommendationTests
         synced = AiRecommendationService.SyncAntigravityCardMode(items, s1, synced);
         Check.Equal(AntigravityCardMode.Gemini, agy.EffectiveCardMode, "初回はGemini表示になる必要があります");
 
-        // 2. Gemini が温存ライン(13%)に入り、Argon(94%・リセット近) がおすすめに変化 → 自動で Argon 表示へ切替
+        // 2. Gemini が温存ライン(13%)に入り、外部モデル(94%・リセット近) がおすすめに変化 → 自動で外部表示へ切替
         agy.PrimaryLimit.RemainingPercent = 13;
-        agy.ArgonLimit!.RemainingPercent = 94;
-        agy.ArgonLimit.ResetAt = BaseNow.AddDays(1.5);
+        agy.ExternalFiveHourLimit!.RemainingPercent = 94;
+        agy.ExternalWeeklyLimit!.RemainingPercent = 94;
+        agy.ExternalWeeklyLimit.ResetAt = BaseNow.AddDays(1.5);
         var s2 = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
         synced = AiRecommendationService.SyncAntigravityCardMode(items, s2, synced);
-        Check.Equal(AntigravityCardMode.Argon, agy.EffectiveCardMode, "Argonへおすすめ変化時に自動でArgon表示へ切り替わっていません");
-        Check.Equal(AntigravityCardMode.Argon, agy.RecommendedAntigravityMode, "Argon時のおすすめ枠がArgonではありません");
+        Check.Equal(AntigravityCardMode.External, agy.EffectiveCardMode, "外部モデルへおすすめ変化時に自動で外部表示へ切り替わっていません");
+        Check.Equal(AntigravityCardMode.External, agy.RecommendedAntigravityMode, "外部モデル時のおすすめ枠がExternalではありません");
 
-        // 3. ユーザーが手動で Gemini を覗き見た後、同じおすすめ状態のまま再評価しても勝手に Argon へ戻さない
+        // 3. ユーザーが手動で Gemini を覗き見た後、同じおすすめ状態のまま再評価しても勝手に外部へ戻さない
         agy.CardMode = AntigravityCardMode.Gemini;
         var s3 = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
         synced = AiRecommendationService.SyncAntigravityCardMode(items, s3, synced);
         Check.Equal(AntigravityCardMode.Gemini, agy.EffectiveCardMode, "同じおすすめ枠のままの再評価で手動切替を上書きしました");
 
-        // 4. さらに Argon が温存(8%)に入り 外部モデル(90%) がおすすめに変化 → 自動で 外部表示へ切替
-        agy.ArgonLimit.RemainingPercent = 8;
-        agy.ExternalFiveHourLimit!.RemainingPercent = 90;
-        agy.ExternalWeeklyLimit!.RemainingPercent = 90;
+        // 4. さらに外部モデルが温存(8%)に入り Gemini が回復(90%)しておすすめに変化 → 自動で Gemini 表示へ戻る
+        agy.CardMode = AntigravityCardMode.External;
+        agy.ExternalFiveHourLimit.RemainingPercent = 8;
+        agy.PrimaryLimit.RemainingPercent = 90;
         var s4 = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
         synced = AiRecommendationService.SyncAntigravityCardMode(items, s4, synced);
-        Check.Equal(AntigravityCardMode.External, agy.EffectiveCardMode, "外部モデルへおすすめ変化時に自動で外部表示へ切り替わっていません");
-        Check.Equal(AntigravityCardMode.External, agy.RecommendedAntigravityMode, "外部モデル時のおすすめ枠がExternalではありません");
+        Check.Equal(AntigravityCardMode.Gemini, agy.EffectiveCardMode, "Geminiへおすすめ変化時に自動でGemini表示へ切り替わっていません");
+        Check.Equal(AntigravityCardMode.Gemini, agy.RecommendedAntigravityMode, "Gemini時のおすすめ枠がGeminiではありません");
 
         return Task.CompletedTask;
     }
 
     private static Task AntigravityRankBadgePerPanelCheck()
     {
-        // Claude が1位、Antigravity は Gemini・外部の5h枠が温存ライン以下で Argon 枠が潤沢 → Antigravity の順位は Argon 枠が根拠
+        // Claude が1位、Antigravity は Gemini の5h枠が温存ライン以下で 外部枠が潤沢 → Antigravity の順位は 外部枠が根拠
         var items = CreateFullSuite(
-            gemini5h: 10, geminiWeekly: 30, argonWeekly: 90, ext5h: 10, extWeekly: 25,
+            gemini5h: 10, geminiWeekly: 30, ext5h: 90, extWeekly: 90,
             claude5h: 100, claudeWeekly: 100,
             grokWeekly: 20,
             gpt5h: 40, gptWeekly: 40,
@@ -325,17 +322,15 @@ internal static class RecommendationTests
         var summary = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
         Check.Equal(RecommendationTargetKey.Claude, summary.TopCandidate!.TargetKey,
             $"前提: Claudeが1位になっていません: {summary.TopCandidate.DisplayName}");
-        Check.Equal(AntigravityCardMode.Argon, agy.RecommendedAntigravityMode,
-            "前提: Antigravityの順位の根拠がArgon枠になっていません");
+        Check.Equal(AntigravityCardMode.External, agy.RecommendedAntigravityMode,
+            "前提: Antigravityの順位の根拠が外部枠になっていません");
         Check.True(agy.HasRecommendationRank && !agy.IsTopRecommended, "前提: Antigravityに2位以下の順位が付いていません");
 
-        // 1. 順位バッジは Argon 表示中だけ表示し、Gemini / 外部 表示中は隠す
-        agy.CardMode = AntigravityCardMode.Argon;
-        Check.True(agy.IsRecommendationBadgeVisible, "Argon表示中に順位バッジが表示されていません");
-        agy.CardMode = AntigravityCardMode.Gemini;
-        Check.True(!agy.IsRecommendationBadgeVisible, "Gemini表示中にArgon由来の順位バッジが表示されています");
+        // 1. 順位バッジは 外部表示中だけ表示し、Gemini 表示中は隠す
         agy.CardMode = AntigravityCardMode.External;
-        Check.True(!agy.IsRecommendationBadgeVisible, "外部表示中にArgon由来の順位バッジが表示されています");
+        Check.True(agy.IsRecommendationBadgeVisible, "外部表示中に順位バッジが表示されていません");
+        agy.CardMode = AntigravityCardMode.Gemini;
+        Check.True(!agy.IsRecommendationBadgeVisible, "Gemini表示中に外部由来の順位バッジが表示されています");
 
         // 2. 単一枠のカードは従来どおり順位があれば常に表示
         foreach (var item in items.Where(x => x.ServiceType != AiServiceType.Gemini))
@@ -345,14 +340,14 @@ internal static class RecommendationTests
         }
 
         // 3. 右下カードの次点欄は Antigravity を AGY(枠名) で表記する
-        Check.True(summary.NextCandidatesText.Contains("AGY(Argon)"),
-            $"次点欄にAGY(Argon)が表示されていません: {summary.NextCandidatesText}");
+        Check.True(summary.NextCandidatesText.Contains("AGY(外部)"),
+            $"次点欄にAGY(外部)が表示されていません: {summary.NextCandidatesText}");
         Check.True(!summary.NextCandidatesText.Contains("Antigravity"),
             $"次点欄に枠名なしのAntigravity表記が残っています: {summary.NextCandidatesText}");
 
         // 4. おすすめ解除後はどの枠でもバッジを出さない
         agy.ClearRecommendation();
-        agy.CardMode = AntigravityCardMode.Argon;
+        agy.CardMode = AntigravityCardMode.External;
         Check.True(!agy.IsRecommendationBadgeVisible, "おすすめ解除後も順位バッジが表示されています");
 
         return Task.CompletedTask;
@@ -365,10 +360,10 @@ internal static class RecommendationTests
         Check.Equal(1, (int)RecommendationPriority.Medium, "中の保存値が1ではありません");
         Check.Equal(2, (int)RecommendationPriority.High, "高の保存値が2ではありません");
         var legacy = System.Text.Json.JsonSerializer.Deserialize<RecommendationTargetConfig>(
-            "{\"Key\":1,\"IsEnabled\":true,\"Priority\":1}")!;
+            "{\"Key\":2,\"IsEnabled\":true,\"Priority\":1}")!;
         Check.Equal(RecommendationPriority.Medium, legacy.Priority, "既存settings.jsonの中(1)が中として読み込まれません");
         var roundTrip = System.Text.Json.JsonSerializer.Deserialize<RecommendationTargetConfig>(
-            System.Text.Json.JsonSerializer.Serialize(new RecommendationTargetConfig { Key = RecommendationTargetKey.AntigravityArgon, Priority = RecommendationPriority.MediumHigh }))!;
+            System.Text.Json.JsonSerializer.Serialize(new RecommendationTargetConfig { Key = RecommendationTargetKey.AntigravityExternal, Priority = RecommendationPriority.MediumHigh }))!;
         Check.Equal(RecommendationPriority.MediumHigh, roundTrip.Priority, "やや高が保存・読込で維持されません");
 
         // 2. 加点: 「強め」は1段階30点 (高120 / やや高90 / 中60 / やや低30 / 低0)
@@ -386,37 +381,37 @@ internal static class RecommendationTests
         Check.Equal(17.5, AiRecommendationService.GetPriorityPoints(RecommendationPriority.MediumLow, mild), "「控えめ」: やや低の加点が17.5ではありません");
         Check.Equal(0.0, AiRecommendationService.GetPriorityPoints(RecommendationPriority.Low, mild), "「控えめ」: 低の加点が0ではありません");
 
-        // 3. Argon と GPT が同じ「中」で GPT がわずかに上回る状況 → Argon を「やや高」にすると Argon が上に来る
+        // 3. Grok と GPT が同じ「中」で GPT がわずかに上回る状況 → Grok を「やや高」にすると Grok が上に来る
         var items = CreateFullSuite(
-            gemini5h: 90, geminiWeekly: 90, argonWeekly: 80, ext5h: 90, extWeekly: 90,
+            gemini5h: 90, geminiWeekly: 90, ext5h: 90, extWeekly: 90,
             claude5h: 90, claudeWeekly: 90,
             grokWeekly: 80,
             gpt5h: 25, gptWeekly: 80,
             copilotMonthly: 100);
-        var settings = CreateTieredPrioritySettings();
+        var settings = new RecommendationSettings();
         double ScoreOf(RecommendationSummary sum, RecommendationTargetKey key) =>
             sum.RankedCandidates.Single(c => c.TargetKey == key).Score;
 
         var sameMedium = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
-        Check.True(ScoreOf(sameMedium, RecommendationTargetKey.GPT) > ScoreOf(sameMedium, RecommendationTargetKey.AntigravityArgon),
-            "前提: 同じ「中」ではGPTがArgonを上回る状況になっていません");
+        Check.True(ScoreOf(sameMedium, RecommendationTargetKey.GPT) > ScoreOf(sameMedium, RecommendationTargetKey.Grok),
+            "前提: 同じ「中」ではGPTがGrokを上回る状況になっていません");
 
-        settings.GetTargetConfig(RecommendationTargetKey.AntigravityArgon).Priority = RecommendationPriority.MediumHigh;
-        var argonMediumHigh = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
-        Check.True(ScoreOf(argonMediumHigh, RecommendationTargetKey.AntigravityArgon) > ScoreOf(argonMediumHigh, RecommendationTargetKey.GPT),
-            "Argonを「やや高」にしてもGPTより上位になりません");
+        settings.GetTargetConfig(RecommendationTargetKey.Grok).Priority = RecommendationPriority.MediumHigh;
+        var grokMediumHigh = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
+        Check.True(ScoreOf(grokMediumHigh, RecommendationTargetKey.Grok) > ScoreOf(grokMediumHigh, RecommendationTargetKey.GPT),
+            "Grokを「やや高」にしてもGPTより上位になりません");
         Check.Equal(30.0,
-            ScoreOf(argonMediumHigh, RecommendationTargetKey.AntigravityArgon) - ScoreOf(sameMedium, RecommendationTargetKey.AntigravityArgon),
+            ScoreOf(grokMediumHigh, RecommendationTargetKey.Grok) - ScoreOf(sameMedium, RecommendationTargetKey.Grok),
             "中→やや高の差分が30点ではありません");
 
         // 4. 設定画面: 5段階ボタンの選択状態が排他的に切り替わる
         var vm = new RecommendationSettingsViewModel(new RecommendationSettings(), () => { });
-        var argonRow = vm.Targets.Single(t => t.Key == RecommendationTargetKey.AntigravityArgon);
-        argonRow.SetPriorityCommand.Execute("MediumHigh");
-        Check.True(argonRow.IsMediumHighPriority && !argonRow.IsHighPriority && !argonRow.IsMediumPriority
-            && !argonRow.IsMediumLowPriority && !argonRow.IsLowPriority, "やや高の選択状態が正しくありません");
-        argonRow.SetPriorityCommand.Execute("MediumLow");
-        Check.True(argonRow.IsMediumLowPriority && !argonRow.IsMediumHighPriority, "やや低の選択状態が正しくありません");
+        var extRow = vm.Targets.Single(t => t.Key == RecommendationTargetKey.AntigravityExternal);
+        extRow.SetPriorityCommand.Execute("MediumHigh");
+        Check.True(extRow.IsMediumHighPriority && !extRow.IsHighPriority && !extRow.IsMediumPriority
+            && !extRow.IsMediumLowPriority && !extRow.IsLowPriority, "やや高の選択状態が正しくありません");
+        extRow.SetPriorityCommand.Execute("MediumLow");
+        Check.True(extRow.IsMediumLowPriority && !extRow.IsMediumHighPriority, "やや低の選択状態が正しくありません");
 
         // 5. 設定画面: 優先度の効き方を切り替えると設定に反映され、説明文も変わる
         var weightSettings = new RecommendationSettings();
@@ -440,7 +435,7 @@ internal static class RecommendationTests
         // 1. 実画面の再現: Antigravity(Gemini)が復活直後(5h/週次100%・リセット7日後)、
         //    GPT(やや高)は週次71%・リセット4.8日後 → リセットが近いGPTより、優先度「高」のGeminiを先に使う
         var items = CreateFullSuite(
-            gemini5h: 100, geminiWeekly: 100, argonWeekly: 83, ext5h: 100, extWeekly: 100,
+            gemini5h: 100, geminiWeekly: 100, ext5h: 100, extWeekly: 100,
             claude5h: 80, claudeWeekly: 97,
             grokWeekly: 0,
             gpt5h: 100, gptWeekly: 71,
@@ -450,7 +445,6 @@ internal static class RecommendationTests
         var gpt = items.Single(x => x.ServiceType == AiServiceType.GPT);
         agy.PrimaryLimit.ResetAt = BaseNow.AddHours(5);
         agy.SecondaryLimit!.ResetAt = BaseNow.AddDays(7.0);
-        agy.ArgonLimit!.ResetAt = BaseNow.AddDays(4.36);
         agy.ExternalFiveHourLimit!.ResetAt = BaseNow.AddHours(5);
         agy.ExternalWeeklyLimit!.ResetAt = BaseNow.AddDays(7.0);
         claude.PrimaryLimit.ResetAt = BaseNow.AddHours(3.87);
@@ -458,7 +452,7 @@ internal static class RecommendationTests
         gpt.PrimaryLimit.ResetAt = BaseNow.AddHours(5);
         gpt.SecondaryLimit!.ResetAt = BaseNow.AddDays(4.76);
 
-        // 利用者の実設定: Gemini/Claude=高, Argon/外部=中, GPT=やや高, Grok=やや低, Copilot=OFF
+        // 利用者の実設定: Gemini/Claude=高, 外部=中, GPT=やや高, Grok=やや低, Copilot=OFF
         var settings = new RecommendationSettings();
         settings.GetTargetConfig(RecommendationTargetKey.AntigravityGemini).Priority = RecommendationPriority.High;
         settings.GetTargetConfig(RecommendationTargetKey.Claude).Priority = RecommendationPriority.High;
@@ -483,7 +477,7 @@ internal static class RecommendationTests
         // 2. 使い過ぎで継続が厳しい時は交代: Claude(高)の週次が残15%・リセット5日後 (温存ライン10%より上だがペース超過)
         //    → やや高のGPT(週次80%)へ交代する
         var items2 = CreateFullSuite(
-            gemini5h: 100, geminiWeekly: 100, argonWeekly: 100, ext5h: 100, extWeekly: 100,
+            gemini5h: 100, geminiWeekly: 100, ext5h: 100, extWeekly: 100,
             claude5h: 60, claudeWeekly: 15,
             grokWeekly: 100,
             gpt5h: 100, gptWeekly: 80,
@@ -515,7 +509,7 @@ internal static class RecommendationTests
     private static Task CustomSettingsToggleCheck()
     {
         var items = CreateFullSuite(
-            gemini5h: 80, geminiWeekly: 80, argonWeekly: 80, ext5h: 80, extWeekly: 80,
+            gemini5h: 80, geminiWeekly: 80, ext5h: 80, extWeekly: 80,
             claude5h: 80, claudeWeekly: 80,
             grokWeekly: 80,
             gpt5h: 80, gptWeekly: 80,
@@ -553,7 +547,7 @@ internal static class RecommendationTests
     internal static void RunOnStaThread()
     {
         var items = CreateFullSuite(
-            gemini5h: 85, geminiWeekly: 92, argonWeekly: 93, ext5h: 70, extWeekly: 80,
+            gemini5h: 85, geminiWeekly: 92, ext5h: 70, extWeekly: 80,
             claude5h: 65, claudeWeekly: 85,
             grokWeekly: 75,
             gpt5h: 95, gptWeekly: 90,
@@ -637,14 +631,14 @@ internal static class RecommendationTests
 
         var itemsControl = settingsView.FindName("TargetsItemsControl") as ItemsControl
             ?? throw new InvalidOperationException("設定ポップアップのターゲット一覧が見つかりません");
-        Check.Equal(7, itemsControl.Items.Count, "設定ポップアップの対象AI件数が7件ではありません");
+        Check.Equal(6, itemsControl.Items.Count, "設定ポップアップの対象AI件数が6件ではありません");
         SaveImage(settingsView, 458, 282, "popup-recommendation-settings.png");
 
         Console.WriteLine("成功: おすすめ最適化UI: 案A順位バッジ・1位ハイライト・カード寸法維持・設定ポップアップ表示");
     }
 
     /// <summary>
-    /// 優先度に差を付けた構成 (Gemini/Claude=高, Argon/外部/GPT=中, Grok/Copilot=低、CopilotはOFF)。
+    /// 優先度に差を付けた構成 (Gemini/Claude=高, 外部/GPT=中, Grok/Copilot=低、CopilotはOFF)。
     /// 既定値はすべて「有効・中」のため、優先度の効き方を前提とするシナリオではこれを明示的に使う。
     /// </summary>
     private static RecommendationSettings CreateTieredPrioritySettings()
@@ -659,7 +653,7 @@ internal static class RecommendationTests
     }
 
     private static List<AiUsageItem> CreateFullSuite(
-        double gemini5h, double geminiWeekly, double argonWeekly, double ext5h, double extWeekly,
+        double gemini5h, double geminiWeekly, double ext5h, double extWeekly,
         double claude5h, double claudeWeekly,
         double grokWeekly,
         double gpt5h, double gptWeekly,
@@ -689,13 +683,6 @@ internal static class RecommendationTests
             {
                 Title = "週次制限",
                 RemainingPercent = geminiWeekly,
-                ResetTimeText = ResetTimeFormatter.Format(defaultWeeklyReset, BaseNow, alwaysShowDate: true),
-                ResetAt = defaultWeeklyReset
-            },
-            ArgonLimit = new UsageLimitInfo
-            {
-                Title = "Gemini 4 Argon",
-                RemainingPercent = argonWeekly,
                 ResetTimeText = ResetTimeFormatter.Format(defaultWeeklyReset, BaseNow, alwaysShowDate: true),
                 ResetAt = defaultWeeklyReset
             },
