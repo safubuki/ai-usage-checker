@@ -48,6 +48,18 @@ internal static class ResetTimeTests
                 return Task.CompletedTask;
             });
 
+        yield return new("リセット日時: UNIX時刻0は未開始の枠として日時にしない", () =>
+        {
+            foreach (var epoch in new[] { "1970-01-01T00:00:00Z", "1970-01-01T09:00:00+09:00", "1970-01-01T00:00:00.000Z" })
+            {
+                Check.Equal(ResetTimeFormatter.NotStartedText, ResetTimeFormatter.Format(epoch, LateEvening),
+                    $"「{epoch}」を1970年の日時として表示しました");
+                Check.True(ResetTimeFormatter.TryParseLocalDateTime(epoch) == null,
+                    $"「{epoch}」をおすすめ計算用のリセット日時にしました");
+            }
+            return Task.CompletedTask;
+        });
+        yield return new("Antigravity: 未使用の外部枠は「未使用」と表示しリセット日時を持たない", AntigravityUnusedExternalAsync);
         yield return new("リセット日時: UTCをローカルへ変換して日付を比較", UtcToLocalAsync);
         yield return new("リセット日時: 過去の明示日付を翌日へ変更しない", () => CheckDate(
             new(2026, 10, 8, 2, 50, 0), LateEvening, "10/08 02:50 リセット"));
@@ -153,6 +165,37 @@ internal static class ResetTimeTests
         var cachedResetTime = cache!.GeminiGroups![0].Buckets[0].ResetTime;
         Check.Equal(expected, ResetTimeFormatter.Format(cachedResetTime, DateTime.Now),
             "キャッシュへの保存でGeminiの日付が消えました");
+    }
+
+    private static async Task AntigravityUnusedExternalAsync()
+    {
+        // 実際の `agy -p "/usage" --output-format json` と同じ形。外部枠は未使用の間 UNIX 時刻 0 を返す。
+        var geminiReset = DateTime.SpecifyKind(DateTime.Now.Date.AddDays(1).AddHours(4).AddMinutes(16), DateTimeKind.Local);
+        var geminiResetUtc = new DateTimeOffset(geminiReset).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        var output = """
+            {"status":"SUCCESS","command":{"data":{"groups":[
+              {"name":"Gemini Models","buckets":[
+                {"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.66,"reset_time":"GEMINI_RESET"},
+                {"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.49,"reset_time":"GEMINI_RESET"}]},
+              {"name":"Claude and GPT models","buckets":[
+                {"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+                {"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}
+            ]}}}
+            """.Replace("GEMINI_RESET", geminiResetUtc);
+        using var temp = new TemporaryDirectory();
+        var fetcher = new FakeGeminiFetcher(temp.FilePath("cache.json")) { Quota = AgyQuotaClient.TryParseOutput(output) };
+        var item = new AiUsageItem { ServiceType = AiServiceType.Gemini };
+        await fetcher.FetchUsageAsync(item);
+
+        Check.True(item.HasExternalLimits, "前提: 外部枠を取得できていません");
+        foreach (var limit in new[] { item.ExternalFiveHourLimit!, item.ExternalWeeklyLimit! })
+        {
+            Check.Equal("未使用", limit.ResetTimeText, $"{limit.Title}: 未使用の枠に1970年のリセット日時を表示しました");
+            Check.True(limit.ResetAt == null, $"{limit.Title}: 未使用の枠に1970年のリセット日時を設定しました");
+        }
+        var expected = $"{geminiReset:MM/dd HH:mm} リセット";
+        Check.Equal(expected, item.PrimaryLimit.ResetTimeText, "Gemini 5時間枠のリセット日時が変わりました");
+        Check.Equal(expected, item.SecondaryLimit!.ResetTimeText, "Gemini 週次枠のリセット日時が変わりました");
     }
 
     internal static void RunOnStaThread()
