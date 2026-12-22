@@ -1,9 +1,11 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using AIUsageChecker.Controls;
 using AIUsageChecker.Models;
 using AIUsageChecker.Services;
 using AIUsageChecker.ViewModels;
@@ -427,6 +429,14 @@ internal static class RecommendationTests
         weightVm.ResetDefaultsCommand.Execute(null);
         Check.Equal(RecommendationPriorityWeight.Strong, weightSettings.PriorityWeight, "初期設定に戻すで効き方が「強め」に戻りません");
 
+        // 6. 設定画面: スピードメーターはおすすめモードと独立して切り替わる。項目のない旧設定では表示する
+        Check.True(System.Text.Json.JsonSerializer.Deserialize<RecommendationSettings>("{\"IsEnabled\":true}")!.ShowSpeedMeter, "旧設定でスピードメーターが非表示になりました");
+        changed = 0;
+        weightVm.ShowSpeedMeter = false;
+        Check.Equal((false, true, 1), (weightSettings.ShowSpeedMeter, weightSettings.IsEnabled, changed), "スピードメーターのOFFが正しく反映されていません");
+        weightVm.ResetDefaultsCommand.Execute(null);
+        Check.True(weightSettings.ShowSpeedMeter, "初期設定に戻すでスピードメーターが表示に戻りません");
+
         return Task.CompletedTask;
     }
 
@@ -556,7 +566,17 @@ internal static class RecommendationTests
         var summary = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
         Check.True(summary.HasRecommendation, "UI検証用のおすすめ結果が生成できません");
 
-        // 1. カード一覧の描画検証 (1位シアン枠 + 順位バッジ + コンパクト寸法154x122)
+        // 速度計: 速い / 停止中 / ゆるやか / 記録なし / 枯渇前に回復 をそろえて、文字が収まることも確認する
+        var paces = new Dictionary<RecommendationTargetKey, UsagePaceProfile>
+        {
+            [RecommendationTargetKey.GPT] = new() { FiveHourPerHour = 120, FiveHourConfidence = 0.8, FiveHourCurrentPerHour = 150 },
+            [RecommendationTargetKey.Claude] = new() { FiveHourPerHour = 32, FiveHourConfidence = 0.8 },
+            [RecommendationTargetKey.Grok] = new() { LongTermPerHour = 2.4, LongTermConfidence = 0.6, LongTermCurrentPerHour = 3.2 },
+            [RecommendationTargetKey.AntigravityGemini] = new() { FiveHourPerHour = 9.5, FiveHourConfidence = 0.6, FiveHourCurrentPerHour = 9.5 },
+        };
+        foreach (var item in items) UsageSpeedMeter.Apply(item, paces, BaseNow);
+
+        // 1. カード一覧の描画検証 (1位シアン枠 + 順位バッジ + コンパクト寸法154x162)
         var panel = new WrapPanel
         {
             Width = 474,
@@ -566,10 +586,17 @@ internal static class RecommendationTests
         {
             panel.Children.Add(new UsageCardView { DataContext = item, Width = 154, Margin = new Thickness(2) });
         }
+        // 計器盤の桁が最も多くなる状態 (週次平均100%/日。中央の150%はGPTのカードで確認) でも文字が収まること
+        var widest = CreateFullSuite(80, 80, 80, 80, 80, 80, 80, 50, 0, 80).Single(x => x.ServiceType == AiServiceType.GPT);
+        AiRecommendationService.EvaluateAndApply([widest], settings, BaseNow);
+        widest.SecondaryLimit!.ResetAt = BaseNow.AddDays(6.5);
+        UsageSpeedMeter.Apply(widest, paces, BaseNow);
+        Check.Equal(("0", "100"), (widest.CardSpeed!.RateText, widest.CardSpeed.Sub.Value), "前提: 週次平均が3桁になっていません");
+        panel.Children.Add(new UsageCardView { DataContext = widest, Width = 154, Margin = new Thickness(2) });
 
         panel.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-        panel.Measure(new Size(474, 256));
-        panel.Arrange(new Rect(0, 0, 474, 256));
+        panel.Measure(new Size(474, 336));
+        panel.Arrange(new Rect(0, 0, 474, 336));
         panel.UpdateLayout();
         panel.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
         panel.UpdateLayout();
@@ -578,12 +605,47 @@ internal static class RecommendationTests
         {
             var item = (AiUsageItem)card.DataContext;
             Check.Equal(154d, card.ActualWidth, $"{item.DisplayName}: 順位バッジ追加でカード幅が変わりました");
-            Check.Equal(122d, card.ActualHeight, $"{item.DisplayName}: コンパクト化したカード高さが122ではありません");
+            Check.Equal(162d, card.ActualHeight, $"{item.DisplayName}: 速度計を含むカード高さが162ではありません");
 
             var badge = card.FindName("RecommendationRankBadge") as Border
                 ?? throw new InvalidOperationException($"{item.DisplayName}: 順位バッジが見つかりません");
             var expectedVisibility = item.IsRecommendationBadgeVisible ? Visibility.Visible : Visibility.Collapsed;
             Check.Equal(expectedVisibility, badge.Visibility, $"{item.DisplayName}: 順位バッジの表示状態が一致しません");
+
+            var speedMeter = (Border)card.FindName("SpeedMeter");
+            Check.Equal(item.CardSpeed == null ? Visibility.Collapsed : Visibility.Visible, speedMeter.Visibility,
+                $"{item.DisplayName}: 速度計の表示状態が一致しません");
+            foreach (var name in new[] { "SpeedRateText", "SpeedWindowText" })
+            {
+                var text = (TextBlock)card.FindName(name);
+                if (speedMeter.Visibility != Visibility.Visible) continue;
+                double shown = text.ActualWidth;
+                text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Check.True(text.DesiredSize.Width <= shown + 0.5, $"{item.DisplayName}: 速度計の文字が切れています: {text.Text}");
+            }
+            if (item.CardSpeed != null)
+            {
+                var rate = new TextRange(((TextBlock)card.FindName("SpeedRateText")).ContentStart, ((TextBlock)card.FindName("SpeedRateText")).ContentEnd).Text;
+                Check.Equal(item.CardSpeed.RateText + "%/h", rate, $"{item.DisplayName}: 中央の数字に%/hが付いていません");
+            }
+
+            // 計器盤の左右の値も、中央のメーターに押されて切れないこと
+            var readoutWidth = (speedMeter.ActualWidth - 6 - ((SpeedGauge)card.FindName("SpeedGauge")).ActualWidth) / 2;
+            foreach (var name in new[] { "SpeedSub", "SpeedRange" })
+            {
+                if (speedMeter.Visibility != Visibility.Visible) continue;
+                var texts = DetailViewChecks.Descendants<TextBlock>((ContentPresenter)card.FindName(name)).ToArray();
+                Check.Equal(2, texts.Length, $"{item.DisplayName}: 計器盤の{name}に見出しと値がありません");
+                foreach (var text in texts)
+                {
+                    // 桁の多い値は縮めて収めるため、縮小後の幅で比べる。読めないほど小さくなってもいけない。
+                    double scale = text.TransformToAncestor(card).TransformBounds(new Rect(0, 0, 100, 100)).Width / 100;
+                    text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    double width = text.DesiredSize.Width * scale;
+                    Check.True(width <= readoutWidth + 0.1, $"{item.DisplayName}: 計器盤の{name}が切れています ({width:F1} > {readoutWidth:F1})");
+                    Check.True(scale >= 0.85, $"{item.DisplayName}: 計器盤の{name}が小さすぎます ({scale:F2}倍)");
+                }
+            }
 
             // おすすめモード有効時は、順位の有無に関係なく全カードの見出しを右2px・下3pxに移し、ロゴの左・上の余白をそろえつつ順位バッジとの重なりを防ぐ
             var header = card.FindName("CardHeader") as Grid
@@ -607,8 +669,8 @@ internal static class RecommendationTests
         // おすすめモードOFF時は従来の見出し位置 (下余白2px) に戻る
         var offCard = new UsageCardView { DataContext = new AiUsageItem { ServiceType = AiServiceType.Claude, DisplayName = "Claude" }, Width = 154 };
         offCard.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-        offCard.Measure(new Size(154, 122));
-        offCard.Arrange(new Rect(0, 0, 154, 122));
+        offCard.Measure(new Size(154, 162));
+        offCard.Arrange(new Rect(0, 0, 154, 162));
         var offHeader = offCard.FindName("CardHeader") as Grid
             ?? throw new InvalidOperationException("OFF時の見出しが見つかりません");
         Check.Equal(new Thickness(0, 0, 0, 2), offHeader.Margin, "おすすめモードOFF時に見出しが従来位置へ戻りません");
@@ -616,7 +678,7 @@ internal static class RecommendationTests
         Check.Equal(new Thickness(0), ((StackPanel)offCard.FindName("SecondaryLimitTextColumn")).Margin, "おすすめモードOFF時に本文(下段)が従来位置へ戻りません");
         Check.Equal(new Thickness(0, 0, 2, 0), ((StackPanel)offCard.FindName("SingleLimitTextColumn")).Margin, "おすすめモードOFF時に本文(単一)が従来位置へ戻りません");
 
-        SaveImage(panel, 474, 256, "cards-recommendation-planA.png");
+        SaveImage(panel, 474, 336, "cards-recommendation-planA.png");
 
         // 2. 設定ポップアップの描画検証
         var settingsVm = new RecommendationSettingsViewModel(settings, () => { });

@@ -55,7 +55,7 @@ internal static class CliUpdateNotificationTests
             Check.True(notification.Details.Contains("claude"), "未契約Claudeの更新を案内していません");
             Check.True(CliUpdateNotificationViewModel.HasAvailableUpdates([claude]), "未契約ClaudeのCLI更新を手動再表示できません");
             await notification.UpdateAllAsync();
-            Check.Equal("codex,copilot,claude", string.Join(",", calls), "未契約Claudeを一括更新から除外しないでください");
+            Check.Equal("claude,codex,copilot", string.Join(",", calls.Order()), "未契約Claudeを一括更新から除外しないでください");
             Check.Equal("未契約", claude.CliInfo.StatusBadgeText, "CLI更新完了後は未契約表示に戻してください");
             Check.True(!claude.CliInfo.IsSubscribed, "CLI更新で契約状況が変わりました");
             Check.True(!CliUpdateNotificationViewModel.HasAvailableUpdates([claude]), "更新完了後も通知の対象に残っています");
@@ -194,26 +194,42 @@ internal static class CliUpdateNotificationTests
             return Task.CompletedTask;
         });
 
-        yield return new("CLI一括更新: 順番に実行し、失敗・例外後も続行して操作状態を解除", async () =>
+        yield return new("CLI一括更新: npm同士は順番・更新先が別のCLIは同時に実行し、失敗・例外後も続行して操作状態を解除", async () =>
         {
             var calls = new List<string>();
-            int active = 0;
+            var activeLanes = new HashSet<string>();
+            var allLanesStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            IReadOnlyList<AiUsageItem>? finished = null;
             var items = new[] { Item("codex"), Item("claude"), Item("grok"), Item("copilot") };
             var notification = Create(new(), update: async item =>
             {
-                Check.Equal(0, active++, "CLI更新が並列に実行されています");
-                Check.True(item.CliInfo.IsBusy && item.CliInfo.IsUpdating, "カードの更新中表示がありません");
-                calls.Add(item.CliInfo.Name);
-                await Task.Yield();
-                active--;
+                string lane = CliManagerService.GetUpdateLane(item.CliInfo);
+                lock (calls)
+                {
+                    Check.True(activeLanes.Add(lane), $"同じ場所を書き換えるCLIを同時に更新しています: {lane}");
+                    Check.True(items.Where(x => !calls.Contains(x.CliInfo.Name)).All(x => x.CliInfo.IsBusy && x.CliInfo.IsUpdating),
+                        "順番待ちを含むカードに更新中表示がありません");
+                    calls.Add(item.CliInfo.Name);
+                    if (activeLanes.Count == 3) allLanesStarted.TrySetResult();
+                }
+                // npm・grok・copilot がそろって動き出すまで、どれも完了させない。
+                await allLanesStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                lock (calls) activeLanes.Remove(lane);
                 if (item.CliInfo.Name == "claude") return false;
                 if (item.CliInfo.Name == "grok") throw new InvalidOperationException("テスト用の失敗");
                 item.CliInfo.HasUpdate = false;
                 return true;
+            }, onFinished: updated =>
+            {
+                Check.True(items.All(x => !x.CliInfo.IsUpdating), "更新が終わる前に利用量の再取得を始めました");
+                finished = updated;
             });
             notification.Refresh(items);
             await notification.UpdateAllAsync();
-            Check.Equal("codex,claude,grok,copilot", string.Join(",", calls), "失敗後も残りのCLIを更新してください");
+            Check.True(calls.Order().SequenceEqual(["claude", "codex", "copilot", "grok"]), "失敗後も残りのCLIを更新してください");
+            Check.True(calls.IndexOf("codex") < calls.IndexOf("claude"), "npmのCLIを順番に更新していません");
+            Check.Equal(4, finished?.Count, "更新後の利用量再取得が呼ばれていません");
+            Check.Equal("更新失敗: claude、grok。各カードの詳細から再試行できます。", notification.Details, "失敗したCLIの案内が表示順ではありません");
             Check.True(!notification.IsUpdating && items.All(item => !item.CliInfo.IsBusy && !item.CliInfo.IsUpdating),
                 "一括更新後も操作中状態が残っています");
             Check.Equal("CLI更新: 2件成功・2件失敗", notification.Message, "結果件数が正しくありません");
@@ -335,8 +351,8 @@ internal static class CliUpdateNotificationTests
             var root = (FrameworkElement)window.Content;
             void Layout()
             {
-                root.Measure(new Size(498, 302));
-                root.Arrange(new Rect(0, 0, 498, 302));
+                root.Measure(new Size(498, 382));
+                root.Arrange(new Rect(0, 0, 498, 382));
                 root.UpdateLayout();
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
             }
@@ -366,7 +382,7 @@ internal static class CliUpdateNotificationTests
                 .Select(index => Bounds((FrameworkElement)cards.ItemContainerGenerator.ContainerFromIndex(index), root))),
                 "実際のメイン画面で通知がカードの寸法・位置を変えました");
             Check.Equal(498d, window.Width, "アプリの幅を変えないでください");
-            Check.Equal(302d, window.Height, "アプリの高さをコンパクトな302に保ってください");
+            Check.Equal(382d, window.Height, "メーター表示時のアプリの高さは382に保ってください");
             var noticeBounds = Bounds(notice, root);
             var shadowBounds = noticeBounds;
             shadowBounds.Inflate(0, 4);
@@ -403,7 +419,7 @@ internal static class CliUpdateNotificationTests
             Layout();
             Check.Equal(Visibility.Visible, notice.Visibility, "詳細を閉じた後にCLI更新通知が戻りません");
             Check.Equal(0, settings.AnnouncedCliUpdates.Count, "実際には表示していないウィンドウの通知を既読にしました");
-            var bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -438,7 +454,7 @@ internal static class CliUpdateNotificationTests
                 successBorder.G > successBorder.R && successText.G > successText.R,
                 "すべて成功した更新結果の背景・枠・文字をグリーン系にしてください");
             Check.Equal(noticeBounds, Bounds(notice, root), "更新結果の配色変更で通知の位置・寸法が変わりました");
-            bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -450,7 +466,7 @@ internal static class CliUpdateNotificationTests
             Check.Equal("未契約", claudeBadge.Text, "CLI更新完了後にClaudeのバッジが未契約に戻りません");
             Check.True(Descendants<TextBlock>(claudeCard).Any(text => text.Text == "未契約"),
                 "CLI更新でClaudeの未契約情報が消えました");
-            bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -470,7 +486,7 @@ internal static class CliUpdateNotificationTests
             Check.True(cardBoundsBeforeOff.SequenceEqual(Enumerable.Range(0, context.Items.Count)
                 .Select(index => Bounds((FrameworkElement)cards.ItemContainerGenerator.ContainerFromIndex(index), root))),
                 "おすすめモードOFF時に5枚カードの配置が変わりました");
-            bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -486,7 +502,7 @@ internal static class CliUpdateNotificationTests
             context.RecommendedQuotaSummary = "5h 80% / 週次 85%";
             context.RecommendedStatusNote = "残3.5日・優先消化";
             Layout();
-            bitmap = new RenderTargetBitmap(498, 302, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -494,6 +510,27 @@ internal static class CliUpdateNotificationTests
                 encoder.Save(stream);
 
             CheckBadgeAlignment(cardViews[0], root, Layout);
+
+            // 広いおすすめパネル: 残量バーと次点2件が枠内に収まる。メーターをOFFにすると従来の寸法・内容へ戻る
+            var bars = (ItemsControl)((Button)recCard).Template.FindName("RecQuotaBars", recCard);
+            var nextList = (ItemsControl)((Button)recCard).Template.FindName("RecNextList", recCard);
+            var quotaLine = (TextBlock)((Button)recCard).Template.FindName("RecQuotaText", recCard);
+            Check.True(bars.IsVisible || bars.Visibility == Visibility.Visible, "広いパネルに残量バーがありません");
+            Check.Equal((2, 2, Visibility.Collapsed), (bars.Items.Count, nextList.Items.Count, quotaLine.Visibility), "広いパネルの内容が正しくありません");
+            Check.True(Bounds(recCard, root).Contains(Bounds(nextList, root)) && Bounds(bars, root).Bottom < Bounds(nextList, root).Top,
+                "広いパネルの内容がはみ出しているか重なっています");
+            Check.Equal(162d, recContainer.ActualHeight, "おすすめパネルの枠がカードと同じ高さではありません");
+
+            context.IsSpeedMeterEnabled = false;
+            foreach (var item in context.Items) item.IsSpeedMeterEnabled = false;
+            root.Measure(new Size(498, 302));
+            root.Arrange(new Rect(0, 0, 498, 302));
+            root.UpdateLayout();
+            Check.True(cardViews.All(card => card.ActualHeight == 122d), "メーターOFF時にカードが従来の高さ122へ戻りません");
+            Check.Equal((122d, 140d, 100d), (recContainer.ActualHeight, recCard.ActualWidth, recCard.ActualHeight), "メーターOFF時のおすすめパネルが従来の寸法ではありません");
+            Check.Equal((Visibility.Collapsed, Visibility.Visible), (bars.Visibility, quotaLine.Visibility), "メーターOFF時のおすすめパネルが従来の内容ではありません");
+            Check.True(Enumerable.Range(0, context.Items.Count).All(index => Bounds((FrameworkElement)cards.ItemContainerGenerator.ContainerFromIndex(index), root).Bottom <= 302),
+                "メーターOFF時の高さ302にカードが収まりません");
         }
         finally
         {
@@ -559,6 +596,17 @@ internal static class CliUpdateNotificationTests
         private bool _isStartupLoading = true;
         private bool _isDetailOpen;
         private bool _isRecommendationEnabled = true;
+        private bool _isSpeedMeterEnabled = true;
+        public bool IsSpeedMeterEnabled
+        {
+            get => _isSpeedMeterEnabled;
+            set { if (SetProperty(ref _isSpeedMeterEnabled, value)) OnPropertyChanged(nameof(IsRecommendationDetailVisible)); }
+        }
+        public bool IsRecommendationDetailVisible => IsSpeedMeterEnabled;
+        public RecommendationQuota[] RecommendedQuotas { get; } = [new("5時間", 85), new("週次", 92)];
+        public RecommendationNextCandidate[] RecommendedNextCandidates { get; } = [new(2, "Claude", "5h 78%"), new(3, "AGY(外部)", "5h 100%")];
+        public string RecommendedStatusReason => "バランス良好";
+        public string RecommendedResetNote => "週次リセットまで4.0日";
         private string _recommendedSubBadge = "Gemini";
         private string _recommendedQuotaSummary = "5h 85% / 週次 92%";
         private string _recommendedStatusNote = "残4.0日・バランス良好";
@@ -626,8 +674,9 @@ internal static class CliUpdateNotificationTests
         element.TransformToAncestor(host).TransformBounds(new Rect(element.RenderSize));
 
     private static CliUpdateNotificationViewModel Create(AppSettings settings, Action? save = null,
-        Func<AiUsageItem, Task<bool>>? update = null, Func<bool>? canUpdate = null) =>
-        new(settings, save ?? (() => { }), update ?? (_ => Task.FromResult(true)), canUpdate ?? (() => true), _ => { });
+        Func<AiUsageItem, Task<bool>>? update = null, Func<bool>? canUpdate = null,
+        Action<IReadOnlyList<AiUsageItem>>? onFinished = null) =>
+        new(settings, save ?? (() => { }), update ?? (_ => Task.FromResult(true)), canUpdate ?? (() => true), _ => { }, onFinished);
 
     private static AiUsageItem Item(string commandName) => new()
     {

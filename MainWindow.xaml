@@ -8,7 +8,7 @@
         mc:Ignorable="d" 
         Title="Turtle AI Usage Checker" 
         Icon="assets/app.ico"
-        Height="302" Width="498"
+        Height="382" Width="498"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -19,6 +19,7 @@
     </Window.InputBindings>
     <Window.Resources>
         <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+        <converters:RemainingToBrushConverter x:Key="RemainingToBrushConverter"/>
     </Window.Resources>
 
     <!-- メインコンテナ -->
@@ -162,7 +163,7 @@
 
                         <!-- 2.5. おすすめ優先度・対象AI設定ボタン (⚙: 右クリックでON/OFF即切替) -->
                         <Button x:Name="RecommendationSettingsButton"
-                                ToolTip="おすすめモード設定（右クリックでオン／オフ切替）"
+                                ToolTip="表示とおすすめの設定（右クリックでオン／オフ切替）"
                                 Width="23" Height="21" Margin="0,0,4,0" VerticalAlignment="Center"
                                 Command="{Binding OpenRecommendationSettingsCommand}"
                                 Cursor="Hand">
@@ -170,7 +171,9 @@
                                 <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                     <MenuItem Header="{Binding RecommendationToggleMenuHeader}"
                                               Command="{Binding ToggleRecommendationEnabledCommand}"/>
-                                    <MenuItem Header="おすすめ設定を開く..."
+                                    <MenuItem Header="{Binding SpeedMeterToggleMenuHeader}"
+                                              Command="{Binding ToggleSpeedMeterCommand}"/>
+                                    <MenuItem Header="設定を開く..."
                                               Command="{Binding OpenRecommendationSettingsCommand}"/>
                                 </ContextMenu>
                             </Button.ContextMenu>
@@ -265,20 +268,41 @@
                     </AdornerDecorator>
 
                     <!-- 右下スロット専用: 最適AIおすすめパネル (配色はどのAI・どの枠でもシアン系で固定。AI/枠の違いはアイコンとサブバッジで示す) -->
-                    <Grid Width="154"
-                          Height="122"
+                    <Grid x:Name="RecommendationSlot"
+                          Width="154"
                           HorizontalAlignment="Right"
                           VerticalAlignment="Bottom"
                           Margin="0,0,2.5,2"
                           Visibility="{Binding IsRecommendationEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <!-- カードと同じ高さにそろえる (メーター非表示時は従来のコンパクトな寸法) -->
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Setter Property="Height" Value="122"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSpeedMeterEnabled}" Value="True">
+                                        <Setter Property="Height" Value="162"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
                         <Button x:Name="RecommendationCard"
-                                Width="140"
-                                Height="100"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
                                 Command="{Binding FocusRecommendedItemCommand}"
                                 Cursor="Hand"
-                                ToolTip="クリックでおすすめAIの詳細を開く（Antigravityは該当枠へ自動切替）">
+                                ToolTip="{Binding RecommendedCardToolTip}">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Width" Value="140"/>
+                                    <Setter Property="Height" Value="100"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSpeedMeterEnabled}" Value="True">
+                                            <Setter Property="Width" Value="152"/>
+                                            <Setter Property="Height" Value="160"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="RecSurface"
@@ -349,16 +373,69 @@
                                                            FontSize="10" FontWeight="SemiBold" Foreground="#BAE6FD"
                                                            TextTrimming="CharacterEllipsis"
                                                            Margin="0,2,0,0"/>
-                                                <TextBlock Text="{Binding RecommendedStatusNote}"
+                                                <!-- 広いパネルでは、残量を文字の代わりにバーで示す -->
+                                                <ItemsControl x:Name="RecQuotaBars" ItemsSource="{Binding RecommendedQuotas}" Focusable="False"
+                                                              Margin="0,5,0,1" Visibility="Collapsed">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Margin="0,1.5">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="31"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="32"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock Text="{Binding Label}" FontSize="9.5" Foreground="#B6CBD8" VerticalAlignment="Center"/>
+                                                                <ProgressBar Grid.Column="1" Height="5" Maximum="100" Value="{Binding Percent, Mode=OneWay}"
+                                                                             Foreground="{Binding Percent, Converter={StaticResource RemainingToBrushConverter}}">
+                                                                    <ProgressBar.Template>
+                                                                        <ControlTemplate TargetType="ProgressBar">
+                                                                            <Grid>
+                                                                                <Border x:Name="PART_Track" Background="#1D3642" CornerRadius="2.5"/>
+                                                                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
+                                                                                        Background="{TemplateBinding Foreground}" CornerRadius="2.5"/>
+                                                                            </Grid>
+                                                                        </ControlTemplate>
+                                                                    </ProgressBar.Template>
+                                                                </ProgressBar>
+                                                                <TextBlock Grid.Column="2" Text="{Binding PercentText}" FontSize="10.5" FontWeight="Bold" Foreground="#F0F9FF"
+                                                                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <TextBlock x:Name="RecStatusText"
+                                                           Text="{Binding RecommendedStatusNote}"
                                                            FontSize="9" Foreground="#A9B5C5"
                                                            TextTrimming="CharacterEllipsis"
                                                            Margin="0,0.5,0,0"/>
+                                                <StackPanel x:Name="RecDetailText" Visibility="Collapsed">
+                                                    <TextBlock x:Name="RecReasonText" Text="{Binding RecommendedStatusReason}"
+                                                               FontSize="10" FontWeight="SemiBold" Foreground="#BAE6FD" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock x:Name="RecResetText" Text="{Binding RecommendedResetNote}"
+                                                               FontSize="9.5" Foreground="#A9B5C5" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
                                             </StackPanel>
 
                                             <!-- 下部: 区切り線 ＋ 次点案内 -->
                                             <StackPanel Grid.Row="2" Margin="0,3,0,0">
                                                 <Border x:Name="RecDivider" Height="1" Background="#1D3E4D" Margin="0,0,0,3"/>
-                                                <DockPanel VerticalAlignment="Center" LastChildFill="True">
+                                                <!-- 広いパネルでは、次点を1件ずつ残量付きで示す -->
+                                                <ItemsControl x:Name="RecNextList" ItemsSource="{Binding RecommendedNextCandidates}" Focusable="False" Visibility="Collapsed">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <DockPanel Margin="0,1">
+                                                                <Border DockPanel.Dock="Left" Width="13" Height="13" CornerRadius="3" Background="#163547" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Rank}" FontSize="8.5" FontWeight="Bold" Foreground="#BAE6FD"
+                                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                                <TextBlock DockPanel.Dock="Right" Text="{Binding QuotaText}" FontSize="9.5" Foreground="#A9B5C5" VerticalAlignment="Center"/>
+                                                                <TextBlock Text="{Binding Name}" FontSize="10" FontWeight="SemiBold" Foreground="#BFDBFE"
+                                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                            </DockPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <DockPanel x:Name="RecNextLine" VerticalAlignment="Center" LastChildFill="True">
                                                     <TextBlock DockPanel.Dock="Left" Text="次点" FontSize="8.5" FontWeight="SemiBold" Foreground="#8391A5" Margin="0,0,3,0" VerticalAlignment="Center"/>
                                                     <TextBlock x:Name="RecNextText"
                                                                Text="{Binding RecommendedNextCandidatesText}"
@@ -376,6 +453,15 @@
                                             <Setter TargetName="RecSubBadge" Property="Background" Value="#4A2E1C"/>
                                             <Setter TargetName="RecSubBadge" Property="BorderBrush" Value="#DE8B59"/>
                                             <Setter TargetName="RecSubBadgeText" Property="Foreground" Value="#FCD9BD"/>
+                                        </DataTrigger>
+
+                                        <DataTrigger Binding="{Binding IsRecommendationDetailVisible}" Value="True">
+                                            <Setter TargetName="RecQuotaText" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="RecQuotaBars" Property="Visibility" Value="Visible"/>
+                                            <Setter TargetName="RecStatusText" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="RecDetailText" Property="Visibility" Value="Visible"/>
+                                            <Setter TargetName="RecNextLine" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="RecNextList" Property="Visibility" Value="Visible"/>
                                         </DataTrigger>
 
                                         <!-- ホバー強調 -->
@@ -447,7 +533,9 @@
                                                       Margin="12,8"/>
                 </Grid>
 
-                <!-- 4. 起動時ローディングオーバーレイ (初回データ取得中のスプラッシュ演出) -->
+                <!-- 4. 起動時ローディングオーバーレイ (初回データ取得中のスプラッシュ演出)
+                     長くても5秒ほどで閉じる (MainViewModel.StartupOverlayLimit)。演出を Forever にすると、
+                     閉じた後も見えないまま描画が続いてCPUを使い続けるため、10秒で止める -->
                 <Grid x:Name="StartupLoadingOverlay"
                       Grid.Row="0" Grid.RowSpan="2"
                       Margin="-10,-7"
@@ -512,7 +600,7 @@
                                 <Border.Triggers>
                                     <EventTrigger RoutedEvent="Loaded">
                                         <BeginStoryboard>
-                                            <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                            <Storyboard RepeatBehavior="0:0:10" AutoReverse="True">
                                                 <DoubleAnimation Storyboard.TargetName="TurtlePulseScale"
                                                                  Storyboard.TargetProperty="ScaleX"
                                                                  From="0.97" To="1.03" Duration="0:0:1.1">
@@ -586,7 +674,7 @@
                                         <Border.Triggers>
                                             <EventTrigger RoutedEvent="Loaded">
                                                 <BeginStoryboard>
-                                                    <Storyboard RepeatBehavior="Forever">
+                                                    <Storyboard RepeatBehavior="0:0:10">
                                                         <DoubleAnimation Storyboard.TargetName="IndeterminateGlowBar"
                                                                          Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
                                                                          From="-75" To="160" Duration="0:0:3.8">

@@ -12,10 +12,16 @@ namespace AIUsageChecker.ViewModels;
 public class MainViewModel : ViewModelBase
 {
     private static readonly TimeSpan CliStatusRefreshInterval = TimeSpan.FromHours(6);
+    // 取得が必要なAIがあるかを確認する間隔。確認だけなら通信もプロセス起動もしない。
+    private static readonly TimeSpan RefreshCheckInterval = TimeSpan.FromSeconds(30);
+    // 応答の遅いAIが残っていても、この時間で起動画面を閉じて届いた分から見せる。
+    private static readonly TimeSpan StartupOverlayLimit = TimeSpan.FromSeconds(3);
 
     private readonly CliManagerService _cliManager;
     private readonly UsageFetcherService _usageFetcher;
     private readonly SettingsService _settingsService;
+    private readonly UsageHistoryService _usageHistory;
+    private readonly UsageRefreshPlanner _refreshPlanner;
     private readonly DispatcherTimer _autoRefreshTimer;
 
     private AppSettings _settings;
@@ -130,6 +136,12 @@ public class MainViewModel : ViewModelBase
                 OnPropertyChanged(nameof(RecommendedQuotaSummary));
                 OnPropertyChanged(nameof(RecommendedStatusNote));
                 OnPropertyChanged(nameof(RecommendedNextCandidatesText));
+                OnPropertyChanged(nameof(RecommendedCardToolTip));
+                OnPropertyChanged(nameof(RecommendedQuotas));
+                OnPropertyChanged(nameof(RecommendedStatusReason));
+                OnPropertyChanged(nameof(RecommendedResetNote));
+                OnPropertyChanged(nameof(RecommendedNextCandidates));
+                OnPropertyChanged(nameof(IsRecommendationDetailVisible));
             }
         }
     }
@@ -153,7 +165,24 @@ public class MainViewModel : ViewModelBase
     public bool HasRecommendedSubBadge => !string.IsNullOrEmpty(RecommendationSummary.TopSubBadge);
     public string RecommendedQuotaSummary => RecommendationSummary.TopQuotaSummary;
     public string RecommendedStatusNote => RecommendationSummary.TopStatusNote;
+    public IReadOnlyList<RecommendationQuota> RecommendedQuotas => RecommendationSummary.TopCandidate?.Quotas ?? [];
+    public string RecommendedStatusReason => RecommendationSummary.TopCandidate?.StatusReason ?? "";
+    public string RecommendedResetNote => RecommendationSummary.TopCandidate?.ResetNote ?? "";
+    public IReadOnlyList<RecommendationNextCandidate> RecommendedNextCandidates => RecommendationSummary.NextCandidates;
+
+    public bool IsSpeedMeterEnabled => _settings.Recommendation.ShowSpeedMeter;
+    public string SpeedMeterToggleMenuHeader => IsSpeedMeterEnabled ? "スピードメーターを隠す" : "スピードメーターを表示する";
+    /// <summary>メーター表示でカードが高い時だけ、おすすめパネルも広げて残量バーと次点を詳しく出す</summary>
+    public bool IsRecommendationDetailVisible => IsSpeedMeterEnabled && HasRecommendation;
     public string RecommendedNextCandidatesText => RecommendationSummary.NextCandidatesText;
+    public string RecommendedCardToolTip
+    {
+        get
+        {
+            const string hint = "クリックでおすすめAIの詳細を開く（Antigravityは該当枠へ自動切替）";
+            return string.IsNullOrEmpty(RecommendationSummary.HandoffText) ? hint : $"{RecommendationSummary.HandoffText}\n\n{hint}";
+        }
+    }
 
     public void SaveDockedTop(double top)
     {
@@ -208,6 +237,7 @@ public class MainViewModel : ViewModelBase
     public RelayCommand OpenRecommendationSettingsCommand { get; }
     public RelayCommand CloseRecommendationSettingsCommand { get; }
     public RelayCommand ToggleRecommendationEnabledCommand { get; }
+    public RelayCommand ToggleSpeedMeterCommand { get; }
     public RelayCommand FocusRecommendedItemCommand { get; }
 
     public MainViewModel()
@@ -215,6 +245,7 @@ public class MainViewModel : ViewModelBase
         _cliManager = new CliManagerService();
         _usageFetcher = new UsageFetcherService();
         _settingsService = new SettingsService();
+        _usageHistory = new UsageHistoryService();
 
         _cliManager.LogOutputReceived += AddLog;
         _usageFetcher.LogOutputReceived += AddLog;
@@ -226,13 +257,18 @@ public class MainViewModel : ViewModelBase
         _isDocked = false; // 起動時は常にメイン画面を表示
 
         CliUpdates = new CliUpdateNotificationViewModel(_settings,
-            () => _settingsService.SaveSettings(_settings), UpdateCliAndRefreshUsageAsync,
-            () => !IsRefreshing && !_isItemOperationRunning, text => StatusText = text);
+            () => _settingsService.SaveSettings(_settings), item => _cliManager.UpdateCliAsync(item.CliInfo),
+            () => !IsRefreshing && !_isItemOperationRunning, text => StatusText = text,
+            // 利用量は更新の成否に影響しないため、結果を先に知らせてから裏でまとめて取得し直す。
+            updated => _ = RefreshAsync(updated.Select(x => x.ServiceType).ToList(), isSilent: true, checkCliStatus: false));
 
         RecommendationSettingsVm = new RecommendationSettingsViewModel(_settings.Recommendation, () =>
         {
             _settingsService.SaveSettings(_settings);
             UpdateRecommendations();
+            OnPropertyChanged(nameof(IsSpeedMeterEnabled));
+            OnPropertyChanged(nameof(SpeedMeterToggleMenuHeader));
+            OnPropertyChanged(nameof(IsRecommendationDetailVisible));
         });
 
         // コマンド初期化
@@ -257,7 +293,7 @@ public class MainViewModel : ViewModelBase
             {
                 await _cliManager.InstallCliAsync(current.CliInfo);
                 current.CliInfo.IsBusy = true;
-                await _usageFetcher.FetchUsageAsync(current);
+                await FetchAndRecordUsageAsync(current);
             }), CanRunItemOperation);
         LoginCliCommand = new RelayCommand<AiUsageItem>(async item =>
             await RunItemOperationAsync(item, async current =>
@@ -270,17 +306,17 @@ public class MainViewModel : ViewModelBase
             {
                 await _cliManager.UpdateCliAsync(current.CliInfo);
                 current.CliInfo.IsBusy = true;
-                await _usageFetcher.FetchUsageAsync(current);
+                await FetchAndRecordUsageAsync(current);
             }), CanRunItemOperation);
         CheckCliCommand = new RelayCommand<AiUsageItem>(async item =>
             await RunItemOperationAsync(item, async current =>
             {
                 await _cliManager.CheckCliStatusAsync(current.CliInfo);
                 current.CliInfo.IsBusy = true;
-                await _usageFetcher.FetchUsageAsync(current);
+                await FetchAndRecordUsageAsync(current);
             }), CanRunItemOperation);
         RefreshUsageCommand = new RelayCommand<AiUsageItem>(async item =>
-            await RunItemOperationAsync(item, current => _usageFetcher.FetchUsageAsync(current)), CanRunItemOperation);
+            await RunItemOperationAsync(item, FetchAndRecordUsageAsync), CanRunItemOperation);
 
         MoveLeftCommand = new RelayCommand<AiUsageItem>(MoveItemLeft);
         MoveRightCommand = new RelayCommand<AiUsageItem>(MoveItemRight);
@@ -318,18 +354,16 @@ public class MainViewModel : ViewModelBase
         {
             RecommendationSettingsVm.IsEnabled = !RecommendationSettingsVm.IsEnabled;
         });
+        ToggleSpeedMeterCommand = new RelayCommand(() =>
+        {
+            RecommendationSettingsVm.ShowSpeedMeter = !RecommendationSettingsVm.ShowSpeedMeter;
+        });
         FocusRecommendedItemCommand = new RelayCommand(FocusRecommendedItem);
 
-        // 自動更新タイマー (5分ごと: バックグラウンドでサイレント更新)
-        _autoRefreshTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromMinutes(Math.Max(1, _settings.AutoRefreshMinutes))
-        };
-        _autoRefreshTimer.Tick += async (_, _) =>
-        {
-            var shouldCheckCliStatus = DateTime.UtcNow - _lastCliStatusRefreshUtc >= CliStatusRefreshInterval;
-            await RefreshAllAsync(isSilent: true, checkCliStatus: shouldCheckCliStatus);
-        };
+        // 自動更新 (既定5分間隔: 取得が必要なAIだけをバックグラウンドでサイレント更新)
+        _refreshPlanner = new UsageRefreshPlanner(TimeSpan.FromMinutes(Math.Max(1, _settings.AutoRefreshMinutes)));
+        _autoRefreshTimer = new DispatcherTimer { Interval = RefreshCheckInterval };
+        _autoRefreshTimer.Tick += async (_, _) => await AutoRefreshAsync();
         _autoRefreshTimer.Start();
 
         // データの初期化
@@ -355,7 +389,11 @@ public class MainViewModel : ViewModelBase
 
     public void UpdateRecommendations()
     {
-        var summary = AiRecommendationService.EvaluateAndApply(Items, _settings.Recommendation);
+        var now = DateTime.Now;
+        var paces = _usageHistory.GetProfiles(now);
+        UpdateSpeedMeters(paces, now);
+        var summary = AiRecommendationService.EvaluateAndApply(Items, _settings.Recommendation, now,
+            paces, RecommendationSummary.TopCandidate?.TargetKey);
         RecommendedItem = summary.TopCandidate != null
             ? Items.FirstOrDefault(x => x.ServiceType == summary.TopCandidate.ServiceType)
             : null;
@@ -363,6 +401,15 @@ public class MainViewModel : ViewModelBase
         // Antigravityカードの表示枠 (Gemini / 外部) はおすすめ枠が変わっても自動では切り替えない。
         // 気づかないうちに外部表示になり、Geminiが回復したと誤認するのを防ぐため、切替はユーザー操作に限る。
         RecommendationSummary = summary;
+    }
+
+    private void UpdateSpeedMeters(IReadOnlyDictionary<RecommendationTargetKey, UsagePaceProfile> paces, DateTime now)
+    {
+        foreach (var item in Items)
+        {
+            item.IsSpeedMeterEnabled = IsSpeedMeterEnabled;
+            UsageSpeedMeter.Apply(item, paces, now);
+        }
     }
 
     private void FocusRecommendedItem()
@@ -491,6 +538,7 @@ public class MainViewModel : ViewModelBase
     private void InitializeItems()
     {
         Items = InitialCatalogFactory.CreateInitialServices(_settings.DisplayOrder);
+        foreach (var item in Items) item.IsSpeedMeterEnabled = IsSpeedMeterEnabled;
 
         // 起動時に非同期でCLI確認とUsage更新、完了後にローディング画面をフェードアウト
         _ = RunStartupFetchAsync();
@@ -502,7 +550,7 @@ public class MainViewModel : ViewModelBase
         {
             // 初回描画とアニメーションが最優先で滑らかに開始されるための微小待機 (150ms)
             await Task.Delay(150);
-            await RefreshAllAsync(isSilent: false);
+            await Task.WhenAny(RefreshAllAsync(isSilent: false), Task.Delay(StartupOverlayLimit));
         }
         finally
         {
@@ -512,7 +560,31 @@ public class MainViewModel : ViewModelBase
         }
     }
 
-    public async Task RefreshAllAsync(bool isSilent = false, bool checkCliStatus = true)
+    private async Task AutoRefreshAsync()
+    {
+        if (DateTime.UtcNow - _lastCliStatusRefreshUtc >= CliStatusRefreshInterval)
+        {
+            await RefreshAllAsync(isSilent: true);
+            return;
+        }
+
+        // 次に使う可能性が高いおすすめ上位は、使い始めをすぐ反映できるよう通常の間隔を保つ。
+        var likelyNext = RecommendationSummary.RankedCandidates.Select(x => x.ServiceType).Distinct().Take(2).ToList();
+        var due = _refreshPlanner.GetDue(Items.Select(x => x.ServiceType), likelyNext, DateTime.Now);
+        if (due.Count > 0)
+        {
+            await RefreshAsync(due, isSilent: true, checkCliStatus: false);
+            return;
+        }
+        // 取得しない間も「回復まで」の時間は進むため、手元の記録だけで計算し直す (通信なし)。
+        var now = DateTime.Now;
+        UpdateSpeedMeters(_usageHistory.GetProfiles(now), now);
+    }
+
+    public Task RefreshAllAsync(bool isSilent = false, bool checkCliStatus = true) =>
+        RefreshAsync(Items.Select(x => x.ServiceType).ToList(), isSilent, checkCliStatus);
+
+    private async Task RefreshAsync(IReadOnlyCollection<AiServiceType> services, bool isSilent, bool checkCliStatus)
     {
         if (IsRefreshing || _isItemOperationRunning || CliUpdates.IsUpdating) return;
         IsRefreshing = true;
@@ -525,64 +597,24 @@ public class MainViewModel : ViewModelBase
 
         try
         {
-            // UIスレッドを一切ブロックしないよう、取得とCLIチェックの全並列処理をバックグラウンドスレッドプールで完全オフロード実行
-            var currentItems = Items.ToList();
+            // 取得とCLI確認はスレッドプールで並列に行い、届いたAIからUIスレッドで順に反映する。
+            var items = Items.Where(x => services.Contains(x.ServiceType)).ToList();
+            var fetched = new HashSet<AiUsageItem>();
+            var checkedClis = new Dictionary<AiUsageItem, CliInfo>();
 
-            var cliResults = await Task.Run(async () =>
+            void ApplyArrived(AiUsageItem item)
             {
-                Task<List<(AiUsageItem Item, CliInfo TempCli)>>? cliWorkerTask = null;
-                if (checkCliStatus)
-                {
-                    // 各サービスのCLI確認をスレッドプール上で完全並列実行
-                    var tasks = currentItems.Select(item => Task.Run(async () =>
-                    {
-                        var tempCli = new CliInfo
-                        {
-                            Name = item.CliInfo.Name,
-                            CommandName = item.CliInfo.CommandName,
-                            PackageName = item.CliInfo.PackageName,
-                            UsageCheckCommand = item.CliInfo.UsageCheckCommand,
-                            IsSubscribed = item.CliInfo.IsSubscribed
-                        };
-                        await _cliManager.CheckCliStatusAsync(tempCli);
-                        return (Item: item, TempCli: tempCli);
-                    })).ToList();
-
-                    cliWorkerTask = Task.WhenAll(tasks).ContinueWith(t => t.Result.ToList());
-                }
-
-                // 各クォータの生データ取得
-                var usageWorkerTask = _usageFetcher.FetchAllRawDataAsync();
-
-                if (cliWorkerTask != null)
-                {
-                    await Task.WhenAll(usageWorkerTask, cliWorkerTask);
-                    return await cliWorkerTask;
-                }
-                else
-                {
-                    await usageWorkerTask;
-                    return null;
-                }
-            });
-
-            // 取得完了後のUIデータ反映のみUIスレッドで一括実行
-            if (cliResults != null)
-            {
-                foreach (var res in cliResults)
-                {
-                    res.Item.CliInfo.CopyFrom(res.TempCli);
-                    _usageFetcher.ApplyUsage(res.Item);
-                }
-                _lastCliStatusRefreshUtc = DateTime.UtcNow;
+                // CLI確認だけ先に終わっても、認証切れなどの判定は利用量の応答で決まるため、そろうまで反映しない。
+                if (!fetched.Contains(item)) return;
+                if (checkedClis.Remove(item, out var cli)) item.CliInfo.CopyFrom(cli);
+                _usageFetcher.ApplyUsage(item);
             }
-            else
-            {
-                foreach (var item in Items)
-                {
-                    _usageFetcher.ApplyUsage(item);
-                }
-            }
+
+            await Task.WhenAll(
+                FetchUsagesAsync(items, item => { fetched.Add(item); ApplyArrived(item); }),
+                checkCliStatus
+                    ? CheckCliStatusesAsync(items, (item, cli) => { checkedClis[item] = cli; ApplyArrived(item); })
+                    : Task.CompletedTask);
 
             UpdateRecommendations();
             StatusText = $"同期完了: {DateTime.Now:HH:mm:ss}";
@@ -602,27 +634,61 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    private async Task FetchUsagesAsync(IReadOnlyList<AiUsageItem> items, Action<AiUsageItem> onFetched)
+    {
+        var services = items.Select(x => x.ServiceType).ToList();
+        _refreshPlanner.MarkStarted(services, DateTime.Now);
+        await foreach (var service in _usageFetcher.FetchEachAsync(services))
+        {
+            var item = items.First(x => x.ServiceType == service);
+            onFetched(item);
+            RecordUsage(item);
+        }
+        _ = _usageHistory.SaveAsync();
+    }
+
+    private async Task CheckCliStatusesAsync(IReadOnlyList<AiUsageItem> items, Action<AiUsageItem, CliInfo> onChecked)
+    {
+        _lastCliStatusRefreshUtc = DateTime.UtcNow;
+        var tasks = items.Select(item => Task.Run(async () =>
+        {
+            var tempCli = new CliInfo
+            {
+                Name = item.CliInfo.Name,
+                CommandName = item.CliInfo.CommandName,
+                PackageName = item.CliInfo.PackageName,
+                UsageCheckCommand = item.CliInfo.UsageCheckCommand,
+                IsSubscribed = item.CliInfo.IsSubscribed
+            };
+            await _cliManager.CheckCliStatusAsync(tempCli);
+            return (Item: item, Cli: tempCli);
+        })).ToList();
+        await foreach (var completed in Task.WhenEach(tasks))
+        {
+            var (item, cli) = await completed;
+            onChecked(item, cli);
+        }
+    }
+
+    private async Task FetchAndRecordUsageAsync(AiUsageItem item)
+    {
+        _refreshPlanner.MarkStarted([item.ServiceType], DateTime.Now);
+        await _usageFetcher.FetchUsageAsync(item);
+        RecordUsage(item);
+        _ = _usageHistory.SaveAsync();
+    }
+
+    private void RecordUsage(AiUsageItem item)
+    {
+        var now = DateTime.Now;
+        _refreshPlanner.MarkFetched(item, now);
+        _usageHistory.Record(item, now);
+        // 応答の遅いAIを待たず、届いたAIから速度計も表示する。
+        UsageSpeedMeter.Apply(item, _usageHistory.GetProfiles(now), now);
+    }
+
     private bool CanRunItemOperation(AiUsageItem? item) =>
         item != null && !IsRefreshing && !_isItemOperationRunning && !CliUpdates.IsUpdating && !item.CliInfo.IsBusy;
-
-    private async Task<bool> UpdateCliAndRefreshUsageAsync(AiUsageItem item)
-    {
-        var succeeded = await _cliManager.UpdateCliAsync(item.CliInfo);
-        if (succeeded)
-        {
-            // 利用量の再取得に失敗しても、完了したCLI更新自体は成功として扱う。
-            try
-            {
-                item.CliInfo.IsBusy = true;
-                await _usageFetcher.FetchUsageAsync(item);
-            }
-            catch (Exception ex)
-            {
-                AddLog($"[{item.CliInfo.Name}] 更新後の利用量取得失敗: {ex.Message}");
-            }
-        }
-        return succeeded;
-    }
 
     private async Task RunItemOperationAsync(AiUsageItem? item, Func<AiUsageItem, Task> operation)
     {

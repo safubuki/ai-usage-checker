@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -48,19 +49,19 @@ public class CliManagerService
         try
         {
             // 1. 実行ファイルの探索
-            var exePath = FindExecutable(cli.CommandName);
+            var exePath = await Task.Run(() => FindExecutable(cli.CommandName));
             if (!string.IsNullOrEmpty(exePath))
             {
                 cli.IsInstalled = true;
                 cli.ExecutablePath = exePath;
 
-                // バージョンの取得
-                var version = await GetInstalledVersionAsync(cli.CommandName, cli.Name);
+                // 導入済みバージョンと最新バージョンは互いに依存しないため、同時に確認する
+                var latestTask = GetLatestVersionAsync(cli);
+                var version = await GetInstalledVersionAsync(exePath, cli.CommandName, cli.Name);
                 cli.InstalledVersion = version;
                 Log($"[{cli.Name}] インストール済み: {version} ({exePath})");
 
-                // 最新バージョンの取得
-                var latest = await GetLatestVersionAsync(cli);
+                var latest = await latestTask;
                 if (!string.IsNullOrEmpty(latest))
                 {
                     cli.LatestVersion = latest;
@@ -110,7 +111,7 @@ public class CliManagerService
                 }
                 else if (cli.CommandName.Equals("copilot", StringComparison.OrdinalIgnoreCase))
                 {
-                    cli.IsLoggedIn = CopilotQuotaClient.IsGhAuth();
+                    cli.IsLoggedIn = await Task.Run(CopilotQuotaClient.IsGhAuth);
                     if (!cli.IsLoggedIn)
                     {
                         cli.StatusMessage = "未ログイン ('gh auth login' が必要)";
@@ -294,6 +295,18 @@ public class CliManagerService
         }
     }
 
+    /// <summary>
+    /// 同時に更新してよいかの区分。同じ区分のCLIは1件ずつ、違う区分のCLIは同時に更新できる。
+    /// npm は1つのグローバルフォルダーを書き換えるため同時に実行しない。agy・grok・copilot はそれぞれ専用のフォルダーを更新する。
+    /// </summary>
+    internal static string GetUpdateLane(CliInfo cli) => cli.CommandName.ToLowerInvariant() switch
+    {
+        "agy" => "agy",
+        "grok" => "grok",
+        "copilot" => "copilot",
+        _ => "npm"
+    };
+
     public async Task<bool> UpdateCliAsync(CliInfo cli)
     {
         cli.IsBusy = true;
@@ -307,7 +320,7 @@ public class CliManagerService
 
             if (cli.CommandName == "agy")
             {
-                var agyExe = FindExecutable("agy") ?? "agy";
+                var agyExe = await Task.Run(() => FindExecutable("agy")) ?? "agy";
                 command = "cmd.exe";
                 args = $"/c \"\"{agyExe}\" update\"";
             }
@@ -410,11 +423,10 @@ public class CliManagerService
         return null;
     }
 
-    private async Task<string> GetInstalledVersionAsync(string commandName, string? cliName = null)
+    private async Task<string> GetInstalledVersionAsync(string exe, string commandName, string cliName)
     {
         try
         {
-            var exe = FindExecutable(commandName) ?? commandName;
             IReadOnlyDictionary<string, string>? probeEnvironment = commandName.ToLowerInvariant() switch
             {
                 "agy" => new Dictionary<string, string>
@@ -430,7 +442,7 @@ public class CliManagerService
             var result = await RunProcessAsync(
                 "cmd.exe",
                 $"/c \"\"{exe}\" --version\"",
-                cliName ?? commandName,
+                cliName,
                 BackgroundProbeTimeout,
                 probeEnvironment);
             if (result.ExitCode == 0 && !string.IsNullOrWhiteSpace(result.Output))
@@ -479,6 +491,13 @@ public class CliManagerService
             return ""; // grok update で自己判定
         }
 
+        // npm コマンドの起動 (1秒以上) を避け、レジストリへ直接問い合わせる。取得できない場合だけ npm で確認する。
+        var latestFromRegistry = HasCustomNpmRegistry() ? null : await GetLatestFromNpmRegistryAsync(cli.PackageName);
+        if (!string.IsNullOrEmpty(latestFromRegistry))
+        {
+            return latestFromRegistry;
+        }
+
         try
         {
             var result = await RunProcessAsync(
@@ -493,6 +512,53 @@ public class CliManagerService
         }
         catch { }
         return "";
+    }
+
+    private static async Task<string?> GetLatestFromNpmRegistryAsync(string packageName)
+    {
+        try
+        {
+            return ParseLatestDistTag(await HttpClient.GetStringAsync(
+                $"https://registry.npmjs.org/-/package/{packageName}/dist-tags"));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
+    internal static string? ParseLatestDistTag(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("latest", out var latest) && latest.ValueKind == JsonValueKind.String
+                ? latest.GetString()?.Trim()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 社内ミラーなど別のレジストリを使う設定か。更新時の npm install と同じ取得先で最新版を判定するために確認する。
+    /// </summary>
+    private bool HasCustomNpmRegistry()
+    {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("npm_config_registry"))) return true;
+        try
+        {
+            var npmrc = Path.Combine(_userProfile, ".npmrc");
+            return File.Exists(npmrc) && File.ReadLines(npmrc).Any(line =>
+                Regex.IsMatch(line, @"^\s*(@[^:=\s]+:)?registry\s*=", RegexOptions.IgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     private bool CompareVersions(string installed, string latest)
@@ -545,6 +611,8 @@ public class CliManagerService
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();
+        var stdoutClosed = new TaskCompletionSource();
+        var stderrClosed = new TaskCompletionSource();
 
         process.OutputDataReceived += (_, e) =>
         {
@@ -555,6 +623,10 @@ public class CliManagerService
                 {
                     Log(string.IsNullOrEmpty(prefix) ? e.Data : $"[{prefix}] {e.Data}");
                 }
+            }
+            else
+            {
+                stdoutClosed.TrySetResult();
             }
         };
 
@@ -568,11 +640,18 @@ public class CliManagerService
                     Log(string.IsNullOrEmpty(prefix) ? $"[stderr] {e.Data}" : $"[{prefix} stderr] {e.Data}");
                 }
             }
+            else
+            {
+                stderrClosed.TrySetResult();
+            }
         };
 
-        process.Exited += (_, _) =>
+        process.Exited += async (_, _) =>
         {
-            tcs.TrySetResult((process.ExitCode, stdout.ToString(), stderr.ToString()));
+            var exitCode = process.ExitCode;
+            // 終了通知は最後の出力より先に届くことがある。出力を取りこぼすとバージョンを読めないため、少しだけ待つ。
+            await Task.WhenAny(Task.WhenAll(stdoutClosed.Task, stderrClosed.Task), Task.Delay(1000));
+            tcs.TrySetResult((exitCode, stdout.ToString(), stderr.ToString()));
             process.Dispose();
         };
 

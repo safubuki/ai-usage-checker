@@ -46,7 +46,10 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
     }
 
-    private const double NormalWindowHeight = 302;
+    // カードの高さ (メーターあり162 / なし122) の2段分の差。MainWindow.xaml と UsageCardView.xaml の寸法に合わせる。
+    private const double WindowHeightWithMeter = 382;
+    private const double CompactWindowHeight = 302;
+    private double NormalWindowHeight => _viewModel.IsSpeedMeterEnabled ? WindowHeightWithMeter : CompactWindowHeight;
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
@@ -71,6 +74,13 @@ public partial class MainWindow : Window
         else if (e.PropertyName == nameof(MainViewModel.IsDocked))
         {
             UpdateDockState(_viewModel.IsDocked);
+        }
+        else if (e.PropertyName == nameof(MainViewModel.IsSpeedMeterEnabled) && !_viewModel.IsDocked && Height != NormalWindowHeight)
+        {
+            // 画面の下端に置いて使うことが多いため、下端の位置を保って上へ伸縮する。
+            double bottom = Top + Height;
+            Height = NormalWindowHeight;
+            Top = Math.Max(SystemParameters.VirtualScreenTop, bottom - Height);
         }
     }
 

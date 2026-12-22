@@ -45,6 +45,9 @@ public class AiUsageItem : ViewModelBase
     private string _recommendationTargetLabel = "";
     private AntigravityCardMode? _recommendedAntigravityMode;
     private bool _isRecommendationModeActive;
+    private bool _isSpeedMeterEnabled = true;
+    private UsageSpeed? _mainSpeed;
+    private UsageSpeed? _externalSpeed;
 
     public AiUsageItem()
     {
@@ -349,6 +352,30 @@ public class AiUsageItem : ViewModelBase
         _ => SecondaryLimit
     };
 
+    /// <summary>
+    /// スピードメーターを表示する設定か。メーターのないカードも同じ段で高さがそろうよう、全カード共通で切り替える。
+    /// </summary>
+    public bool IsSpeedMeterEnabled
+    {
+        get => _isSpeedMeterEnabled;
+        set
+        {
+            if (SetProperty(ref _isSpeedMeterEnabled, value)) OnPropertyChanged(nameof(CardSpeed));
+        }
+    }
+
+    /// <summary>カードに表示中の枠の速度計。設定でOFFの時や、未契約・未ログインなど残量がない間は null (非表示)</summary>
+    public UsageSpeed? CardSpeed => !IsSpeedMeterEnabled ? null
+        : EffectiveCardMode == AntigravityCardMode.External ? _externalSpeed : _mainSpeed;
+
+    public void SetSpeeds(UsageSpeed? main, UsageSpeed? external)
+    {
+        if (_mainSpeed == main && _externalSpeed == external) return;
+        _mainSpeed = main;
+        _externalSpeed = external;
+        OnPropertyChanged(nameof(CardSpeed));
+    }
+
     /// <summary>切替ボタンに表示する現在の表示対象</summary>
     public string CardModeLabel => EffectiveCardMode switch
     {
@@ -362,6 +389,7 @@ public class AiUsageItem : ViewModelBase
         OnPropertyChanged(nameof(IsShowingExternal));
         OnPropertyChanged(nameof(CardPrimaryLimit));
         OnPropertyChanged(nameof(CardSecondaryLimit));
+        OnPropertyChanged(nameof(CardSpeed));
         OnPropertyChanged(nameof(CardModeLabel));
         OnPropertyChanged(nameof(IsRecommendationBadgeVisible));
     }

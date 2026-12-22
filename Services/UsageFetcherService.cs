@@ -71,16 +71,44 @@ public class UsageFetcherService
 
     public async Task FetchAllRawDataAsync()
     {
-        await FetchRawDataAsync(null);
+        await foreach (var _ in FetchEachAsync(FetchableServices)) { }
     }
 
-    private async Task FetchRawDataAsync(AiServiceType? serviceType)
+    private static readonly AiServiceType[] FetchableServices =
+        [AiServiceType.GPT, AiServiceType.Claude, AiServiceType.Gemini, AiServiceType.Copilot, AiServiceType.Grok];
+
+    /// <summary>
+    /// 指定したAIの生データを並列に取得し、取得できたAIから順に返す。
+    /// 応答の遅いAIを待たずに、呼び出し側が届いた分から画面へ反映できる。
+    /// </summary>
+    public async IAsyncEnumerable<AiServiceType> FetchEachAsync(IReadOnlyCollection<AiServiceType> services)
     {
         // 全体更新と詳細からの再取得が、認証情報の更新やキャッシュ保存で競合しないようにする。
         await _fetchLock.WaitAsync();
         try
         {
-            await FetchRawDataCoreAsync(serviceType);
+            var targetName = services.Count == FetchableServices.Length ? "全AI" : string.Join(", ", services);
+            LogOutputReceived?.Invoke($"[{DateTime.Now:HH:mm:ss}] [{targetName}] 利用状況の取得を開始...");
+
+            var tasks = services.Select(service => Task.Run(async () =>
+            {
+                await UpdateDataAsync(service);
+                return service;
+            })).ToList();
+            try
+            {
+                await foreach (var completed in Task.WhenEach(tasks))
+                {
+                    yield return await completed;
+                }
+            }
+            finally
+            {
+                // 呼び出し側が途中で中断しても、取得中のままロックを解放しない。
+                await Task.WhenAll(tasks);
+                await Task.Run(SaveCache);
+            }
+            LogOutputReceived?.Invoke($"[{DateTime.Now:HH:mm:ss}] [{targetName}] 利用状況の生データ取得完了。");
         }
         finally
         {
@@ -88,181 +116,180 @@ public class UsageFetcherService
         }
     }
 
-    private async Task FetchRawDataCoreAsync(AiServiceType? serviceType)
+    private Task UpdateDataAsync(AiServiceType service) => service switch
     {
-        var targetName = serviceType?.ToString() ?? "全AI";
-        LogOutputReceived?.Invoke($"[{DateTime.Now:HH:mm:ss}] [{targetName}] 利用状況の取得を開始...");
+        AiServiceType.GPT => UpdateCodexDataAsync(),
+        AiServiceType.Claude => UpdateClaudeDataAsync(),
+        AiServiceType.Gemini => UpdateGeminiDataAsync(),
+        AiServiceType.Copilot => UpdateCopilotDataAsync(),
+        AiServiceType.Grok => UpdateGrokDataAsync(),
+        _ => Task.CompletedTask
+    };
 
-        // 各AIサービスの生データ取得を並列実行して高速化
-        var codexTask = serviceType is null or AiServiceType.GPT ? Task.Run(async () =>
+    private async Task UpdateCodexDataAsync()
+    {
+        try
         {
-            try
+            var data = await FetchCodexQuotaAsync();
+            if (data != null && data.IsSuccess)
             {
-                var data = await FetchCodexQuotaAsync();
-                if (data != null && data.IsSuccess)
-                {
-                    _lastCodexData = data;
-                    _codexDataIsStale = false;
-                    _codexLastSuccessAt = DateTime.Now;
-                }
-                else if (data != null && data.IsAuthRequired)
-                {
-                    // 認証切れ・未ログインが判明した場合はキャッシュに頼らず未ログイン状態を設定
-                    _lastCodexData = data;
-                    _codexDataIsStale = false;
-                }
-                else
-                {
-                    _codexDataIsStale = true;
-                }
+                _lastCodexData = data;
+                _codexDataIsStale = false;
+                _codexLastSuccessAt = DateTime.Now;
             }
-            catch (Exception ex)
+            else if (data != null && data.IsAuthRequired)
+            {
+                // 認証切れ・未ログインが判明した場合はキャッシュに頼らず未ログイン状態を設定
+                _lastCodexData = data;
+                _codexDataIsStale = false;
+            }
+            else
             {
                 _codexDataIsStale = true;
-                LogOutputReceived?.Invoke($"[Codex] 取得例外: {ex.Message}");
             }
-        }) : Task.CompletedTask;
-
-        var claudeTask = serviceType is null or AiServiceType.Claude ? Task.Run(async () =>
+        }
+        catch (Exception ex)
         {
-            try
+            _codexDataIsStale = true;
+            LogOutputReceived?.Invoke($"[Codex] 取得例外: {ex.Message}");
+        }
+    }
+
+    private async Task UpdateClaudeDataAsync()
+    {
+        try
+        {
+            var data = await FetchClaudeQuotaAsync();
+            if (data.IsSuccess && data.IsSavedValue)
             {
-                var data = await FetchClaudeQuotaAsync();
-                if (data.IsSuccess && data.IsSavedValue)
+                // 利用量APIで取得できず Claude Code の保存値を使った場合は、古いデータとして保存時刻を表示する。
+                // 以前に利用量APIで取得した値の方が新しければ、そちらを表示し続ける。
+                bool hasNewerLiveData = _lastClaudeData?.IsSuccess == true && _lastClaudeData.IsSubscribed &&
+                    !_lastClaudeData.IsSavedValue && _claudeLastSuccessAt > data.SavedAt;
+                if (!hasNewerLiveData)
                 {
-                    // 利用量APIで取得できず Claude Code の保存値を使った場合は、古いデータとして保存時刻を表示する。
-                    // 以前に利用量APIで取得した値の方が新しければ、そちらを表示し続ける。
-                    bool hasNewerLiveData = _lastClaudeData?.IsSuccess == true && _lastClaudeData.IsSubscribed &&
-                        !_lastClaudeData.IsSavedValue && _claudeLastSuccessAt > data.SavedAt;
-                    if (!hasNewerLiveData)
-                    {
-                        _lastClaudeData = data;
-                        _claudeLastSuccessAt = data.SavedAt ?? _claudeLastSuccessAt;
-                    }
+                    _lastClaudeData = data;
+                    _claudeLastSuccessAt = data.SavedAt ?? _claudeLastSuccessAt;
+                }
+                _claudeDataIsStale = true;
+            }
+            else if (data.IsSuccess)
+            {
+                _lastClaudeData = data;
+                _claudeDataIsStale = false;
+                _claudeLastSuccessAt = DateTime.Now;
+            }
+            else if (data.IsAuthRequired)
+            {
+                _lastClaudeData = data;
+                _claudeDataIsStale = false;
+            }
+            else
+            {
+                if (_lastClaudeData?.IsSuccess == true)
+                {
                     _claudeDataIsStale = true;
                 }
-                else if (data.IsSuccess)
-                {
-                    _lastClaudeData = data;
-                    _claudeDataIsStale = false;
-                    _claudeLastSuccessAt = DateTime.Now;
-                }
-                else if (data.IsAuthRequired)
-                {
-                    _lastClaudeData = data;
-                    _claudeDataIsStale = false;
-                }
                 else
                 {
-                    if (_lastClaudeData?.IsSuccess == true)
-                    {
-                        _claudeDataIsStale = true;
-                    }
-                    else
-                    {
-                        _lastClaudeData = data;
-                        _claudeDataIsStale = true;
-                    }
+                    _lastClaudeData = data;
+                    _claudeDataIsStale = true;
                 }
             }
-            catch (Exception ex)
-            {
-                _claudeDataIsStale = true;
-                LogOutputReceived?.Invoke($"[Claude] 取得例外: {ex.Message}");
-            }
-        }) : Task.CompletedTask;
-
-        var geminiTask = serviceType is null or AiServiceType.Gemini ? Task.Run(async () =>
+        }
+        catch (Exception ex)
         {
-            _geminiFetchAttempted = true;
-            try
-            {
-                var groups = await FetchGeminiQuotaAsync();
+            _claudeDataIsStale = true;
+            LogOutputReceived?.Invoke($"[Claude] 取得例外: {ex.Message}");
+        }
+    }
 
-                if (HasUsableGeminiQuota(groups))
-                {
-                    _cachedGroups = groups;
-                    _geminiDataIsStale = false;
-                    _geminiLastSuccessAt = DateTime.Now;
-                }
-                else
-                {
-                    _geminiDataIsStale = true;
-                }
+    private async Task UpdateGeminiDataAsync()
+    {
+        _geminiFetchAttempted = true;
+        try
+        {
+            var groups = await FetchGeminiQuotaAsync();
+
+            if (HasUsableGeminiQuota(groups))
+            {
+                _cachedGroups = groups;
+                _geminiDataIsStale = false;
+                _geminiLastSuccessAt = DateTime.Now;
             }
-            catch (Exception ex)
+            else
             {
                 _geminiDataIsStale = true;
-                LogOutputReceived?.Invoke($"[Antigravity] クォータ取得例外: {ex.Message}");
             }
-        }) : Task.CompletedTask;
-
-        var copilotTask = serviceType is null or AiServiceType.Copilot ? Task.Run(async () =>
+        }
+        catch (Exception ex)
         {
-            try
+            _geminiDataIsStale = true;
+            LogOutputReceived?.Invoke($"[Antigravity] クォータ取得例外: {ex.Message}");
+        }
+    }
+
+    private async Task UpdateCopilotDataAsync()
+    {
+        try
+        {
+            var data = await FetchCopilotQuotaAsync();
+            if (data?.IsSuccess == true)
             {
-                var data = await FetchCopilotQuotaAsync();
-                if (data?.IsSuccess == true)
-                {
-                    _lastCopilotData = data;
-                    _copilotDataIsStale = false;
-                    _copilotLastSuccessAt = DateTime.Now;
-                }
-                else if (data?.IsAuthRequired == true)
-                {
-                    _lastCopilotData = data;
-                    _copilotDataIsStale = false;
-                }
-                else
-                {
-                    _copilotDataIsStale = true;
-                }
+                _lastCopilotData = data;
+                _copilotDataIsStale = false;
+                _copilotLastSuccessAt = DateTime.Now;
             }
-            catch (Exception ex)
+            else if (data?.IsAuthRequired == true)
+            {
+                _lastCopilotData = data;
+                _copilotDataIsStale = false;
+            }
+            else
             {
                 _copilotDataIsStale = true;
-                LogOutputReceived?.Invoke($"[Copilot] 取得例外: {ex.Message}");
             }
-        }) : Task.CompletedTask;
-
-        var grokTask = serviceType is null or AiServiceType.Grok ? Task.Run(async () =>
+        }
+        catch (Exception ex)
         {
-            try
+            _copilotDataIsStale = true;
+            LogOutputReceived?.Invoke($"[Copilot] 取得例外: {ex.Message}");
+        }
+    }
+
+    private async Task UpdateGrokDataAsync()
+    {
+        try
+        {
+            var data = await FetchGrokQuotaAsync();
+            if (data?.IsSuccess == true)
             {
-                var data = await FetchGrokQuotaAsync();
-                if (data?.IsSuccess == true)
+                _lastGrokData = data;
+                _grokDataIsStale = data.IsFromFallback;
+                if (data.IsFromFallback)
                 {
-                    _lastGrokData = data;
-                    _grokDataIsStale = data.IsFromFallback;
-                    if (data.IsFromFallback)
-                    {
-                        _grokLastSuccessAt ??= data.SourceTimestamp;
-                    }
-                    else
-                    {
-                        _grokLastSuccessAt = DateTime.Now;
-                    }
-                }
-                else if (data?.IsAuthRequired == true)
-                {
-                    _lastGrokData = data;
-                    _grokDataIsStale = false;
+                    _grokLastSuccessAt ??= data.SourceTimestamp;
                 }
                 else
                 {
-                    _grokDataIsStale = true;
+                    _grokLastSuccessAt = DateTime.Now;
                 }
             }
-            catch (Exception ex)
+            else if (data?.IsAuthRequired == true)
+            {
+                _lastGrokData = data;
+                _grokDataIsStale = false;
+            }
+            else
             {
                 _grokDataIsStale = true;
-                LogOutputReceived?.Invoke($"[Grok] 取得例外: {ex.Message}");
             }
-        }) : Task.CompletedTask;
-
-        await Task.WhenAll(codexTask, claudeTask, geminiTask, copilotTask, grokTask);
-        await Task.Run(SaveCache);
-        LogOutputReceived?.Invoke($"[{DateTime.Now:HH:mm:ss}] [{targetName}] 利用状況の生データ取得完了。");
+        }
+        catch (Exception ex)
+        {
+            _grokDataIsStale = true;
+            LogOutputReceived?.Invoke($"[Grok] 取得例外: {ex.Message}");
+        }
     }
 
     protected virtual Task<CodexQuotaData?> FetchCodexQuotaAsync() => _codexClient.FetchCodexQuotaAsync();
@@ -418,7 +445,7 @@ public class UsageFetcherService
 
     public async Task FetchUsageAsync(AiUsageItem item)
     {
-        await FetchRawDataAsync(item.ServiceType);
+        await foreach (var _ in FetchEachAsync([item.ServiceType])) { }
         ApplyUsage(item);
     }
 

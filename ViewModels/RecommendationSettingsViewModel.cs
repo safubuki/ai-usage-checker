@@ -135,6 +135,18 @@ public class RecommendationSettingsViewModel : ViewModelBase
         }
     }
 
+    public bool ShowSpeedMeter
+    {
+        get => _settings.ShowSpeedMeter;
+        set
+        {
+            if (_settings.ShowSpeedMeter == value) return;
+            _settings.ShowSpeedMeter = value;
+            OnPropertyChanged();
+            NotifyChanged();
+        }
+    }
+
     public RecommendationPriorityWeight PriorityWeight
     {
         get => _settings.PriorityWeight;
@@ -206,6 +218,7 @@ public class RecommendationSettingsViewModel : ViewModelBase
     private void ResetDefaults()
     {
         _settings.IsEnabled = true;
+        _settings.ShowSpeedMeter = true;
         _settings.PriorityWeight = RecommendationPriorityWeight.Strong;
         _settings.FiveHourReservePercent = 15;
         _settings.WeeklyReservePercent = 10;
@@ -218,6 +231,7 @@ public class RecommendationSettingsViewModel : ViewModelBase
         }
 
         OnPropertyChanged(nameof(IsEnabled));
+        OnPropertyChanged(nameof(ShowSpeedMeter));
         NotifyPriorityWeightChanged();
         OnPropertyChanged(nameof(FiveHourReservePercent));
         OnPropertyChanged(nameof(FiveHourReserveDisplay));

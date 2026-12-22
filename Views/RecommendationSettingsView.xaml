@@ -9,6 +9,56 @@
     <UserControl.Resources>
         <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
 
+        <!-- ON/OFFスイッチ -->
+        <Style x:Key="SwitchToggle" TargetType="ToggleButton">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Track"
+                                Width="52" Height="22"
+                                CornerRadius="11"
+                                Background="#262E2B"
+                                BorderBrush="#3F4D47"
+                                BorderThickness="1"
+                                Padding="2">
+                            <Grid>
+                                <TextBlock x:Name="StateLabel"
+                                           Text="OFF"
+                                           FontSize="9.5" FontWeight="Bold"
+                                           Foreground="#B4BCC8"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0"/>
+                                <Border x:Name="Thumb"
+                                        Width="16" Height="16"
+                                        CornerRadius="8"
+                                        Background="#9CA3AF"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#0C4A6E"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#38BDF8"/>
+                                <Setter TargetName="Thumb" Property="Background" Value="#F0F9FF"/>
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="StateLabel" Property="Text" Value="ON"/>
+                                <Setter TargetName="StateLabel" Property="Foreground" Value="#E0F2FE"/>
+                                <Setter TargetName="StateLabel" Property="HorizontalAlignment" Value="Left"/>
+                                <Setter TargetName="StateLabel" Property="Margin" Value="7,0,0,0"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="Opacity" Value="0.9"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 優先度セグメントボタン -->
         <Style x:Key="PriorityPillButton" TargetType="Button">
             <Setter Property="MinWidth" Value="28"/>
@@ -106,9 +156,9 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
                             Background="Transparent"
-                            ToolTip="優先度とリセット日の近さで判定します。リセット直前は自動で温存を解除して使い切りを勧めます（変更は即時反映）">
+                            ToolTip="優先度・リセット日の近さ・最近の消費ペースで判定します。リセット直前は自動で温存を解除して使い切りを勧めます（変更は即時反映）">
                     <TextBlock Text="★" FontSize="13" Foreground="#38BDF8" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="最適AIおすすめ設定" FontSize="14.5" FontWeight="Bold" Foreground="#F9FAFB" VerticalAlignment="Center"/>
+                    <TextBlock Text="表示とおすすめの設定" FontSize="14.5" FontWeight="Bold" Foreground="#F9FAFB" VerticalAlignment="Center"/>
                     <TextBlock Text="（変更は即時反映）" FontSize="10" Foreground="#B4BCC8" Margin="6,1,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
 
@@ -143,59 +193,26 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="20"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="おすすめモード" FontSize="12" FontWeight="Bold" Foreground="#F3F4F6"
                                            VerticalAlignment="Center"
                                            ToolTip="オフにすると右下パネルとカードの順位表示(1・2・3)が消えます"/>
                                 <ToggleButton x:Name="EnableRecommendationToggle"
                                               Grid.Column="1"
+                                              Style="{StaticResource SwitchToggle}"
                                               IsChecked="{Binding IsEnabled}"
-                                              VerticalAlignment="Center"
-                                              Cursor="Hand"
-                                              ToolTip="おすすめモードのオン／オフを切り替え（オフで右下パネルと順位表示が消えます）">
-                                    <ToggleButton.Template>
-                                        <ControlTemplate TargetType="ToggleButton">
-                                            <Border x:Name="Track"
-                                                    Width="52" Height="22"
-                                                    CornerRadius="11"
-                                                    Background="#262E2B"
-                                                    BorderBrush="#3F4D47"
-                                                    BorderThickness="1"
-                                                    Padding="2">
-                                                <Grid>
-                                                    <TextBlock x:Name="StateLabel"
-                                                               Text="OFF"
-                                                               FontSize="9.5" FontWeight="Bold"
-                                                               Foreground="#B4BCC8"
-                                                               HorizontalAlignment="Right"
-                                                               VerticalAlignment="Center"
-                                                               Margin="0,0,6,0"/>
-                                                    <Border x:Name="Thumb"
-                                                            Width="16" Height="16"
-                                                            CornerRadius="8"
-                                                            Background="#9CA3AF"
-                                                            HorizontalAlignment="Left"
-                                                            VerticalAlignment="Center"/>
-                                                </Grid>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsChecked" Value="True">
-                                                    <Setter TargetName="Track" Property="Background" Value="#0C4A6E"/>
-                                                    <Setter TargetName="Track" Property="BorderBrush" Value="#38BDF8"/>
-                                                    <Setter TargetName="Thumb" Property="Background" Value="#F0F9FF"/>
-                                                    <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
-                                                    <Setter TargetName="StateLabel" Property="Text" Value="ON"/>
-                                                    <Setter TargetName="StateLabel" Property="Foreground" Value="#E0F2FE"/>
-                                                    <Setter TargetName="StateLabel" Property="HorizontalAlignment" Value="Left"/>
-                                                    <Setter TargetName="StateLabel" Property="Margin" Value="7,0,0,0"/>
-                                                </Trigger>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="Track" Property="Opacity" Value="0.9"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </ToggleButton.Template>
-                                </ToggleButton>
+                                              ToolTip="おすすめモードのオン／オフを切り替え（オフで右下パネルと順位表示が消えます）"/>
+                                <TextBlock Grid.Column="3" Text="スピードメーター" FontSize="12" FontWeight="Bold" Foreground="#F3F4F6"
+                                           VerticalAlignment="Center"
+                                           ToolTip="カードに今の消費速度を示すメーターを表示します"/>
+                                <ToggleButton x:Name="ShowSpeedMeterToggle"
+                                              Grid.Column="4"
+                                              Style="{StaticResource SwitchToggle}"
+                                              IsChecked="{Binding ShowSpeedMeter}"
+                                              ToolTip="メーターの表示を切り替え（オフでカードとウィンドウがコンパクトになります）"/>
                             </Grid>
 
                             <!-- 優先度の効き方 (強め / 控えめ) -->

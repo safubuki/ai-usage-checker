@@ -9,7 +9,8 @@ namespace AIUsageChecker.Services;
 
 /// <summary>
 /// 各AIのリセット日時（近い枠から優先・遠い枠は温存）、5時間/週次残量、温存ライン（リセット直前は自動解除して使い切り推奨）、
-/// ユーザー優先度を総合評価し、今もっとも無駄なく使えるモデル順位と理由を算出する最適化エンジン。
+/// ユーザー優先度に加え、履歴から学習した消費ペース（あと何時間使えるか・リセットまでにどれだけ余るか）を総合評価し、
+/// 今もっとも無駄なく使えるモデル順位と理由を算出する最適化エンジン。計算の詳細は docs/recommendation-algorithm.md を参照。
 /// </summary>
 public static class AiRecommendationService
 {
@@ -26,10 +27,14 @@ public static class AiRecommendationService
     /// Antigravity カードの表示枠 (Gemini / 外部) は切り替えない。表示枠はユーザーの手動切替でだけ変わり、
     /// 順位の根拠になった枠を表示していない間は順位バッジが隠れる (欠番で気づける)。
     /// </summary>
+    /// <param name="paces">履歴から学習した消費ペース。ない場合やまだ学習していないAIは、残量とリセット日時だけで評価する。</param>
+    /// <param name="previousTop">直前の1位。僅差で取得のたびに1位が入れ替わるのを防ぐ。</param>
     public static RecommendationSummary EvaluateAndApply(
         IReadOnlyList<AiUsageItem> items,
         RecommendationSettings settings,
-        DateTime? now = null)
+        DateTime? now = null,
+        IReadOnlyDictionary<RecommendationTargetKey, UsagePaceProfile>? paces = null,
+        RecommendationTargetKey? previousTop = null)
     {
         settings ??= new RecommendationSettings();
         settings.EnsureDefaults();
@@ -63,7 +68,8 @@ public static class AiRecommendationService
                 var config = settings.GetTargetConfig(eval.TargetKey);
                 if (!config.IsEnabled) continue;
 
-                var (candidate, ltDays) = ScoreTarget(eval, item, config, settings, currentNow);
+                var (candidate, ltDays) = ScoreTarget(eval, item, config, settings, currentNow,
+                    paces?.GetValueOrDefault(eval.TargetKey), previousTop == eval.TargetKey);
                 if (candidate == null) continue;
 
                 scored.Add((
@@ -141,13 +147,16 @@ public static class AiRecommendationService
         }
 
         // 右下カード用の次点表示（別サービスの2位・3位をコンパクトに並べる）
-        var distinctNext = new List<string>();
+        var distinctNext = new List<RecommendationNextCandidate>();
         var seenServices = new HashSet<AiServiceType> { top.ServiceType };
         int nextRankNum = 2;
         foreach (var cand in rankedList.Skip(1))
         {
             if (!seenServices.Add(cand.ServiceType)) continue;
-            distinctNext.Add($"{nextRankNum}. {GetCompactTargetLabel(cand.TargetKey)}");
+            // 先に尽きやすい5時間枠を優先して示す
+            var quota = cand.Quotas.Count > 0 ? cand.Quotas[0] : null;
+            distinctNext.Add(new RecommendationNextCandidate(nextRankNum, GetCompactTargetLabel(cand.TargetKey),
+                quota != null ? $"{(quota.Label == FiveHourLabel ? "5h" : quota.Label)} {quota.PercentText}" : ""));
             nextRankNum++;
             if (distinctNext.Count >= 2) break;
         }
@@ -163,11 +172,17 @@ public static class AiRecommendationService
             TopSubBadge = top.SubBadge,
             TopQuotaSummary = top.QuotaSummary,
             TopStatusNote = top.StatusNote,
-            NextCandidatesText = distinctNext.Count > 0 ? string.Join(" / ", distinctNext) : "他の候補なし"
+            HandoffText = top.RunwayHours is < 3.0 && runnerUp != null
+                ? $"今のペースなら約{FormatRunway(top.RunwayHours.Value)}で{(top.StopsAtReserve ? "温存ラインに届く" : "使い切る")}見込み → 次は {runnerUp.DisplayName}"
+                : "",
+            NextCandidatesText = distinctNext.Count > 0
+                ? string.Join(" / ", distinctNext.Select(x => $"{x.Rank}. {x.Name}"))
+                : "他の候補なし",
+            NextCandidates = distinctNext
         };
     }
 
-    private static bool IsItemEligible(AiUsageItem item)
+    internal static bool IsItemEligible(AiUsageItem item)
     {
         if (!item.IsDataLoaded) return false;
         if (!item.CliInfo.IsSubscribed || !item.CliInfo.IsLoggedIn) return false;
@@ -180,13 +195,13 @@ public static class AiRecommendationService
         return limit != null && !string.Equals(limit.CustomDisplayPercentText, "--", StringComparison.Ordinal);
     }
 
-    private sealed record TargetLimits(
+    internal sealed record TargetLimits(
         RecommendationTargetKey TargetKey,
         UsageLimitInfo? FiveHourLimit,
         UsageLimitInfo? LongTermLimit,
         double CycleDays);
 
-    private static IEnumerable<TargetLimits> ExtractTargets(AiUsageItem item)
+    internal static IEnumerable<TargetLimits> ExtractTargets(AiUsageItem item)
     {
         switch (item.ServiceType)
         {
@@ -277,7 +292,9 @@ public static class AiRecommendationService
         AiUsageItem item,
         RecommendationTargetConfig config,
         RecommendationSettings settings,
-        DateTime now)
+        DateTime now,
+        UsagePaceProfile? pace,
+        bool isPreviousTop)
     {
         double? fhRemaining = target.FiveHourLimit?.RemainingPercent;
         double? ltRemaining = target.LongTermLimit?.RemainingPercent;
@@ -299,6 +316,10 @@ public static class AiRecommendationService
         // 2) 週次/月次のリセットまで48時間以内かつ残量40%以上 → 5hを温存していると週次が余るため5h温存を解除
         bool isLongTermSurplusBurnMode = ltDaysLeft.HasValue && ltDaysLeft.Value <= 2.0 &&
             ltRemaining.HasValue && ltRemaining.Value >= 40.0;
+        // 2') 学習した比率から、5時間枠の上限により週次を使い切れないと分かった場合は3日前から解除する
+        var capacity = UsageForecast.Create(pace, fhRemaining, ltRemaining, 0, 0,
+            settings.FiveHourReservePercent, fhHoursLeft, ltDaysLeft);
+        isLongTermSurplusBurnMode |= ltDaysLeft is <= 3.0 && capacity.UnusablePercent >= 10.0 && capacity.RatioConfidence >= 0.5;
         // 3) 5時間枠のリセットまで1時間以内 → まもなく100%に戻るため5h温存を解除して使い切る
         bool isFiveHourResetImminent = fhHoursLeft.HasValue && fhHoursLeft.Value <= 1.0;
 
@@ -311,6 +332,12 @@ public static class AiRecommendationService
         bool fhReserved = wasFhBelowReserve && !fhReserveReleased;
         bool ltReserved = wasLtBelowReserve && !ltReserveReleased;
         bool isReserveZone = fhReserved || ltReserved;
+
+        // 温存を解除した枠は 0% まで、それ以外は温存ラインまでを使える量とみなす
+        var forecast = UsageForecast.Create(pace, fhRemaining, ltRemaining,
+            fhReserveReleased ? 0.0 : settings.FiveHourReservePercent,
+            ltReserveReleased || isLongTermResetImminent ? 0.0 : settings.WeeklyReservePercent,
+            settings.FiveHourReservePercent, fhHoursLeft, ltDaysLeft);
 
         // 1. ステージベース点: 快適（または使い切りモードで温存解除中）なら +1000、温存ゾーンは +0
         double score = isReserveZone ? 0.0 : 1000.0;
@@ -336,16 +363,13 @@ public static class AiRecommendationService
             double dailyRequired = ltRemaining.Value / Math.Max(0.25, effectiveDays);
             paceRatio = dailyRequired / expectedDaily;
 
-            if (paceRatio >= 1.0)
-            {
-                // そのままでは使い切れず余る → 強い消化ブースト (最大 +35点)
-                score += Math.Min(35.0, (paceRatio - 1.0) * 20.0);
-            }
-            else
-            {
-                // 消費ペースが速め → 少し抑えて温存 (最大 -30点)
-                score -= Math.Min(30.0, (1.0 - paceRatio) * 35.0);
-            }
+            // そのままでは使い切れず余る → 強い消化ブースト (最大 +35点) / 消費ペースが速め → 少し抑えて温存 (最大 -30点)
+            double pacePoints = paceRatio >= 1.0
+                ? Math.Min(35.0, (paceRatio - 1.0) * 20.0)
+                : -Math.Min(30.0, (1.0 - paceRatio) * 35.0);
+            // 普段の使用量を学習していれば、均等ペースではなく実際の使い方から見た余り・不足で補正する
+            score += forecast.BlendPacePoints(pacePoints, ltRemaining.Value, effectiveDays, closeness);
+            score += forecast.UnusableBonus;
 
             // リセットまで24時間以内で15%以上残っている場合は「使い切り緊急ブースト」
             if (isLongTermResetImminent && ltRemaining.Value >= 15.0)
@@ -390,11 +414,18 @@ public static class AiRecommendationService
             score += 15.0;
         }
 
+        // 6. 消費が速くすぐ使い切ってしまうAIは、作業の途中で止まるため減点 (最大 -45点)
+        if (!isReserveZone)
+        {
+            score -= forecast.ContinuityPenalty;
+            if (isPreviousTop) score += PreviousTopBonus;
+        }
+
         var (quotaSummary, statusNote, shortReason, detailReason) = BuildReasons(
             target, config.Priority, fhRemaining, ltRemaining, ltDaysLeft, fhHoursLeft,
             fhReserved, ltReserved, fhReserveReleased, ltReserveReleased,
             isImminentBurnUp, isLongTermSurplusBurnMode, isFiveHourResetImminent,
-            isFiveHourActive, hasUrgentResetCredit);
+            isFiveHourActive, hasUrgentResetCredit, forecast);
 
         var (cardTitle, subBadge) = SplitTitleAndSubBadge(target.TargetKey);
 
@@ -407,13 +438,39 @@ public static class AiRecommendationService
             CardTitle = cardTitle,
             SubBadge = subBadge,
             QuotaSummary = quotaSummary,
+            Quotas = GetQuotas(target),
+            StatusReason = GetStatusReason(statusNote, ltDaysLeft),
+            ResetNote = ltDaysLeft.HasValue ? $"{(target.CycleDays >= 28.0 ? "月次" : "週次")}リセットまで{FormatDaysShort(ltDaysLeft.Value)}" : "",
             StatusNote = statusNote,
             Score = Math.Round(score, 2),
             IsReserveZone = isReserveZone,
+            StopsAtReserve = forecast.StopsAtReserve,
+            RunwayHours = forecast.HasReliableRunway && !isReserveZone ? forecast.RunwayHours : null,
             ShortReason = shortReason,
             DetailReason = detailReason
         }, ltDaysLeft);
     }
+
+    private const string FiveHourLabel = "5時間";
+
+    /// <summary>広いパネルではリセットまでの日数を別の行に出すため、短縮表記の「残○日」を除いた理由だけにする。</summary>
+    private static string GetStatusReason(string statusNote, double? daysLeft)
+    {
+        if (!daysLeft.HasValue) return statusNote;
+        var reason = statusNote.Replace($"残{FormatDaysShort(daysLeft.Value)}", "").Trim('・');
+        return reason.Length > 0 ? reason : "バランス良好";
+    }
+
+    private static List<RecommendationQuota> GetQuotas(TargetLimits target)
+    {
+        var quotas = new List<RecommendationQuota>();
+        if (target.FiveHourLimit != null) quotas.Add(new(FiveHourLabel, target.FiveHourLimit.RemainingPercent));
+        if (target.LongTermLimit != null) quotas.Add(new(target.CycleDays >= 28.0 ? "月次" : "週次", target.LongTermLimit.RemainingPercent));
+        return quotas;
+    }
+
+    // 5時間枠の稼働中ボーナスと同程度。僅差の入れ替わりだけを防ぎ、優先度1段階 (12.5点以上) の差は覆さない。
+    private const double PreviousTopBonus = 6.0;
 
     /// <summary>
     /// 優先度による加点。優先度の効き方 (PriorityWeight) によって1段階あたりの重みが変わる。
@@ -463,7 +520,8 @@ public static class AiRecommendationService
         bool isLongTermSurplusBurnMode,
         bool isFiveHourResetImminent,
         bool isFiveHourActive,
-        bool hasUrgentResetCredit)
+        bool hasUrgentResetCredit,
+        UsageForecast forecast)
     {
         var longLabel = target.CycleDays >= 28.0 ? "月次" : "週次";
         var parts = new List<string>();
@@ -504,6 +562,12 @@ public static class AiRecommendationService
         {
             statusNote = $"残{FormatDaysShort(ltDaysLeft.Value)}・優先消化";
         }
+        else if (forecast.HasReliableRunway && forecast.RunwayHours < 1.5)
+        {
+            // カードの速度計は0%までの時間を示すため、温存ラインまでの時間であることを明記して区別する。
+            var runwayText = $"{(forecast.StopsAtReserve ? "温存まで" : "あと")}約{FormatRunway(forecast.RunwayHours!.Value)}";
+            statusNote = ltDaysLeft.HasValue ? $"{runwayText}・残{FormatDaysShort(ltDaysLeft.Value)}" : runwayText;
+        }
         else if (ltDaysLeft.HasValue && ltDaysLeft.Value <= 3.0)
         {
             statusNote = $"残{FormatDaysShort(ltDaysLeft.Value)}・リセット近";
@@ -543,6 +607,17 @@ public static class AiRecommendationService
             _ => "優先度:低"
         };
         string detailReason = $"{shortReason} ({priorityLabel})";
+        if (forecast.HasReliableRunway && !fhReserved && !ltReserved)
+        {
+            detailReason += $"\n{(forecast.StopsAtReserve ? "温存ラインまで" : "使い切るまで")}: 約{FormatRunway(forecast.RunwayHours!.Value)} (最近の消費ペースから)";
+        }
+        if (forecast.ProjectedLeftoverPercent.HasValue && forecast.DailyConfidence >= 0.2)
+        {
+            double leftover = forecast.ProjectedLeftoverPercent.Value;
+            detailReason += leftover >= 0
+                ? $"\n{longLabel}の見込み: 普段どおりならリセット時に約{leftover:F0}%余り"
+                : $"\n{longLabel}の見込み: 普段どおりならリセット前に不足";
+        }
         return (quotaSummary, statusNote, shortReason, detailReason);
     }
 
@@ -571,6 +646,13 @@ public static class AiRecommendationService
         _ => RecommendationSettings.GetDisplayName(key)
     };
 
+    internal static string FormatRunway(double hours) => hours switch
+    {
+        < 1.0 => $"{Math.Max(5, (int)Math.Round(hours * 12.0) * 5)}分",
+        < 9.95 => $"{hours:F1}時間",
+        _ => $"{hours:F0}時間"
+    };
+
     private static string FormatDaysShort(double days)
     {
         if (days < 1.0)
@@ -581,7 +663,7 @@ public static class AiRecommendationService
         return $"{days:F1}日";
     }
 
-    private static double? ResolveDaysRemaining(UsageLimitInfo? limit, double cycleDays, DateTime now)
+    internal static double? ResolveDaysRemaining(UsageLimitInfo? limit, double cycleDays, DateTime now)
     {
         if (limit == null) return null;
 
@@ -593,7 +675,7 @@ public static class AiRecommendationService
         return Math.Min(cycleDays, diff.TotalDays);
     }
 
-    private static double? ResolveHoursRemaining(UsageLimitInfo? limit, DateTime now)
+    internal static double? ResolveHoursRemaining(UsageLimitInfo? limit, DateTime now)
     {
         if (limit == null) return null;
 

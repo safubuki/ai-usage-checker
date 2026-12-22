@@ -283,7 +283,7 @@ internal static class DetailViewChecks
         var card = new UsageCardView { DataContext = item, Width = 154 };
         void ArrangeCard()
         {
-            var size = new Size(154, 122);
+            var size = new Size(154, 162);
             card.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
             card.Measure(size);
             card.Arrange(new Rect(size));
@@ -562,7 +562,7 @@ internal static class DetailViewChecks
         }
     }
 
-    private static IEnumerable<T> Descendants<T>(DependencyObject element) where T : DependencyObject
+    internal static IEnumerable<T> Descendants<T>(DependencyObject element) where T : DependencyObject
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
         {

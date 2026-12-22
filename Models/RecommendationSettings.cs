@@ -69,6 +69,11 @@ public class RecommendationSettings
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
+    /// カードのスピードメーターを表示するか。おすすめモードのON/OFFとは独立。
+    /// </summary>
+    public bool ShowSpeedMeter { get; set; } = true;
+
+    /// <summary>
     /// 優先度の効き方。既定 (および設定ファイルに項目がない旧設定) は「強め」。
     /// </summary>
     public RecommendationPriorityWeight PriorityWeight { get; set; } = RecommendationPriorityWeight.Strong;
@@ -185,13 +190,30 @@ public sealed class RecommendationCandidate
     public string CardTitle { get; init; } = "";
     public string SubBadge { get; init; } = "";
     public string QuotaSummary { get; init; } = "";
+    public IReadOnlyList<RecommendationQuota> Quotas { get; init; } = [];
     public string StatusNote { get; init; } = "";
+    /// <summary>StatusNote から残り日数を除いた理由。日数は ResetNote に分けて示す</summary>
+    public string StatusReason { get; init; } = "";
+    public string ResetNote { get; init; } = "";
     public int Rank { get; set; }
     public double Score { get; init; }
     public bool IsReserveZone { get; init; }
+    public bool StopsAtReserve { get; init; }
+
+    /// <summary>最近の消費ペースで使える時間の目安。学習できていない場合は null</summary>
+    public double? RunwayHours { get; init; }
     public string ShortReason { get; init; } = "";
     public string DetailReason { get; init; } = "";
 }
+
+/// <summary>おすすめパネルの残量バー1本分</summary>
+public sealed record RecommendationQuota(string Label, double Percent)
+{
+    public string PercentText => $"{Percent:F0}%";
+}
+
+/// <summary>おすすめパネルの次点1行分</summary>
+public sealed record RecommendationNextCandidate(int Rank, string Name, string QuotaText);
 
 /// <summary>
 /// 全AIの評価結果サマリー
@@ -209,6 +231,10 @@ public sealed class RecommendationSummary
     public string TopSubBadge { get; init; } = "";
     public string TopQuotaSummary { get; init; } = "";
     public string TopStatusNote { get; init; } = "";
+
+    /// <summary>1位を使い切るまでの時間と、その次に使うAIの案内。すぐには尽きない場合や学習前は空</summary>
+    public string HandoffText { get; init; } = "";
     public string NextCandidatesText { get; init; } = "";
+    public IReadOnlyList<RecommendationNextCandidate> NextCandidates { get; init; } = [];
     public bool HasRecommendation => IsEnabled && TopCandidate != null;
 }

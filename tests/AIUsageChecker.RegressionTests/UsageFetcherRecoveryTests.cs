@@ -19,6 +19,7 @@ internal static class UsageFetcherRecoveryTests
         }
         yield return new("全AI更新でも認証状態を回復", FetchAllRecoveryAsync);
         yield return new("全AI更新中の詳細更新を直列化", SerializeAllAndIndividualRefreshAsync);
+        yield return new("応答の遅いAIを待たず、取得できたAIから順に返す", FastServicesArriveFirstAsync);
         yield return new("設定画面の更新でAI取得を呼ばない", SettingsRefreshAsync);
     }
 
@@ -143,6 +144,33 @@ internal static class UsageFetcherRecoveryTests
         foreach (var service in Services.Where(service => service != AiServiceType.Grok))
             Check.Equal(1, fetcher.CallCount(service), "待機中の詳細更新が対象以外のAIを再取得しました");
         CheckRecovered(grok);
+    }
+
+    private static async Task FastServicesArriveFirstAsync()
+    {
+        using var temp = new TemporaryDirectory();
+        var fetcher = new FakeUsageFetcher(temp.FilePath("cache.json"));
+        var releaseGemini = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fetcher.OnFetch = (service, _) => service == AiServiceType.Gemini ? releaseGemini.Task : Task.CompletedTask;
+        var items = Services.Select(CreateItem).ToArray();
+        var arrived = new List<AiServiceType>();
+        await foreach (var service in fetcher.FetchEachAsync(Services))
+        {
+            arrived.Add(service);
+            var item = items.Single(x => x.ServiceType == service);
+            fetcher.ApplyUsage(item);
+            CheckRecovered(item);
+            if (arrived.Count == Services.Length - 1)
+            {
+                Check.True(!arrived.Contains(AiServiceType.Gemini), "未取得のAIを返しました");
+                releaseGemini.SetResult();
+            }
+        }
+        Check.Equal(AiServiceType.Gemini, arrived.Last(), "遅いAIが最後に届いていません");
+
+        // 途中で中断しても、次の取得を妨げない
+        await foreach (var _ in fetcher.FetchEachAsync(Services)) break;
+        await fetcher.FetchUsageAsync(items[0]).WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     private static async Task SettingsRefreshAsync()

@@ -1,6 +1,7 @@
 using System.Windows.Input;
 using System.Windows.Threading;
 using AIUsageChecker.Models;
+using AIUsageChecker.Services;
 
 namespace AIUsageChecker.ViewModels;
 
@@ -11,6 +12,7 @@ public class CliUpdateNotificationViewModel : ViewModelBase
     private readonly Func<AiUsageItem, Task<bool>> _updateCli;
     private readonly Func<bool> _canUpdate;
     private readonly Action<string> _reportStatus;
+    private readonly Action<IReadOnlyList<AiUsageItem>>? _onUpdatesFinished;
     private readonly DispatcherTimer _resultTimer;
     private List<UpdateOffer> _offers = new();
     private bool _isOpen;
@@ -59,7 +61,8 @@ public class CliUpdateNotificationViewModel : ViewModelBase
     public RelayCommand CloseCommand { get; }
 
     internal CliUpdateNotificationViewModel(AppSettings settings, Action saveSettings,
-        Func<AiUsageItem, Task<bool>> updateCli, Func<bool> canUpdate, Action<string> reportStatus)
+        Func<AiUsageItem, Task<bool>> updateCli, Func<bool> canUpdate, Action<string> reportStatus,
+        Action<IReadOnlyList<AiUsageItem>>? onUpdatesFinished = null)
     {
         _settings = settings;
         _settings.AnnouncedCliUpdates ??= new();
@@ -67,6 +70,7 @@ public class CliUpdateNotificationViewModel : ViewModelBase
         _updateCli = updateCli;
         _canUpdate = canUpdate;
         _reportStatus = reportStatus;
+        _onUpdatesFinished = onUpdatesFinished;
         UpdateAllCommand = new RelayCommand(async () => await UpdateAllAsync(), CanUpdate);
         CloseCommand = new RelayCommand(Close);
         _resultTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
@@ -145,34 +149,31 @@ public class CliUpdateNotificationViewModel : ViewModelBase
         Close();
         IsUpdating = true;
         CommandManager.InvalidateRequerySuggested();
-        int succeeded = 0;
-        var failed = new List<string>();
+        int finished = 0;
+        var results = new bool[targets.Count];
         try
         {
-            // グローバルインストール処理同士が競合しないように、CLIは順番に更新する。
-            for (int index = 0; index < targets.Count; index++)
+            foreach (var item in targets)
             {
-                var item = targets[index];
                 item.CliInfo.IsUpdating = true;
                 item.CliInfo.IsBusy = true;
-                _reportStatus($"CLI更新中: {index + 1}/{targets.Count}");
-                try
-                {
-                    if (await _updateCli(item)) succeeded++;
-                    else failed.Add(item.CliInfo.Name);
-                }
-                catch (Exception ex)
-                {
-                    item.CliInfo.StatusMessage = $"アップデート失敗: {ex.Message}";
-                    failed.Add(item.CliInfo.Name);
-                }
-                finally
-                {
-                    item.CliInfo.IsBusy = false;
-                    item.CliInfo.IsUpdating = false;
-                }
             }
+            _reportStatus($"CLI更新中: 0/{targets.Count} 完了");
 
+            // 更新先が別のCLIは同時に更新する。npm のように同じ場所を書き換えるCLI同士だけは、競合しないよう順番に更新する。
+            await Task.WhenAll(Enumerable.Range(0, targets.Count)
+                .GroupBy(index => CliManagerService.GetUpdateLane(targets[index].CliInfo))
+                .Select(async lane =>
+                {
+                    foreach (int index in lane)
+                    {
+                        results[index] = await UpdateOneAsync(targets[index]);
+                        _reportStatus($"CLI更新中: {Interlocked.Increment(ref finished)}/{targets.Count} 完了");
+                    }
+                }));
+
+            int succeeded = results.Count(result => result);
+            var failed = targets.Where((_, index) => !results[index]).Select(item => item.CliInfo.Name).ToList();
             _allUpdatesSucceeded = failed.Count == 0;
             Message = _allUpdatesSucceeded
                 ? $"{succeeded}件のCLIを更新しました"
@@ -189,6 +190,25 @@ public class CliUpdateNotificationViewModel : ViewModelBase
         {
             IsUpdating = false;
             CommandManager.InvalidateRequerySuggested();
+        }
+        _onUpdatesFinished?.Invoke(targets);
+    }
+
+    private async Task<bool> UpdateOneAsync(AiUsageItem item)
+    {
+        try
+        {
+            return await _updateCli(item);
+        }
+        catch (Exception ex)
+        {
+            item.CliInfo.StatusMessage = $"アップデート失敗: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            item.CliInfo.IsBusy = false;
+            item.CliInfo.IsUpdating = false;
         }
     }
 

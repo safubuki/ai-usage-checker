@@ -6,7 +6,7 @@
              xmlns:controls="clr-namespace:AIUsageChecker.Controls"
              xmlns:converters="clr-namespace:AIUsageChecker.Converters"
              mc:Ignorable="d" 
-             d:DesignHeight="115" d:DesignWidth="150">
+             d:DesignHeight="142" d:DesignWidth="150">
     <UserControl.Resources>
         <converters:RemainingToBrushConverter x:Key="RemainingToBrushConverter"/>
         <converters:StatusBadgeBrushConverter x:Key="StatusBadgeBrushConverter"/>
@@ -38,8 +38,7 @@
         <!-- ベースカード枠 -->
         <Border x:Name="CardBase"
                 CornerRadius="8" 
-                Padding="8,7"
-                MinHeight="122">
+                Padding="8,7">
             <Border.Style>
                 <Style TargetType="Border">
                     <!-- デフォルトスタイル (ローカル値ではなくSetterで定義することでTriggersによる上書きを保証) -->
@@ -57,7 +56,13 @@
                             <DropShadowEffect Color="#000000" BlurRadius="6" ShadowDepth="1" Opacity="0.2"/>
                         </Setter.Value>
                     </Setter>
+                    <Setter Property="MinHeight" Value="122"/>
                     <Style.Triggers>
+                        <!-- メーターのない未契約カードも含めて高さをそろえる -->
+                        <DataTrigger Binding="{Binding IsSpeedMeterEnabled}" Value="True">
+                            <Setter Property="MinHeight" Value="162"/>
+                        </DataTrigger>
+
                         <!-- おすすめ1位: 静かなシアン系アクセント枠＋穏やかな光彩 (どのAI・どの枠でも同じ色で固定) -->
                         <DataTrigger Binding="{Binding IsTopRecommended}" Value="True">
                             <Setter Property="BorderBrush" Value="#38BDF8"/>
@@ -128,6 +133,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
@@ -258,8 +264,80 @@
                     </Grid>
                 </Grid>
 
+                <!-- 計器盤 (車のインパネ風): 中央の針と数字が今の消費速度で、どの枠の速度かを下に明記する。
+                     左は週次・月次枠を1日平均で何%使っているか、右は残り時間や回復までの時間。
+                     背景は半透明にし、おすすめ・枯渇などで変わるカードの色になじませる -->
+                <Border x:Name="SpeedMeter" Grid.Row="2" Margin="-3,2,-3,0" Padding="2,2,2,2"
+                        CornerRadius="7" Background="#0CFFFFFF" BorderBrush="#16FFFFFF" BorderThickness="1"
+                        ToolTip="{Binding CardSpeed.ToolTip}"
+                        Visibility="{Binding CardSpeed, Converter={StaticResource NullToVisibilityConverter}}">
+                    <Border.Resources>
+                        <DataTemplate x:Key="ReadoutTemplate">
+                            <StackPanel>
+                                <TextBlock x:Name="ReadoutLabel" Text="{Binding Label}" FontSize="8.5" Foreground="#A9B7B1" HorizontalAlignment="Center"/>
+                                <!-- 「100%/日」のように桁が多い値は、切らずに幅へ合わせて縮める -->
+                                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center">
+                                    <TextBlock x:Name="ReadoutText" Foreground="#F3F4F6"
+                                               FontFamily="Bahnschrift, Segoe UI, Yu Gothic UI" FontWeight="SemiBold"
+                                               ><Run x:Name="ReadoutValue" Text="{Binding Value, Mode=OneWay}" FontSize="13"/><Run Text="{Binding Unit, Mode=OneWay}" FontSize="8" Foreground="#CBD5E1"/></TextBlock>
+                                </Viewbox>
+                            </StackPanel>
+                            <DataTemplate.Triggers>
+                                <!-- 「余裕」など単位のない言葉は、数字より幅を取るため少し小さくする -->
+                                <DataTrigger Binding="{Binding Unit}" Value="">
+                                    <Setter TargetName="ReadoutValue" Property="FontSize" Value="11"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </Border.Resources>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 残量ではなく速度の表示であることを示す見出し -->
+                        <TextBlock x:Name="SpeedCaption" Grid.ColumnSpan="3" Text="SPEED" FontSize="7.5" FontWeight="SemiBold"
+                                   FontFamily="Bahnschrift, Segoe UI" Foreground="#5EEAD4" Opacity="0.85"
+                                   HorizontalAlignment="Left" VerticalAlignment="Top" Margin="3,0,0,0"/>
+
+                        <ContentPresenter x:Name="SpeedSub" Margin="0,5,0,0" Content="{Binding CardSpeed.Sub}" ContentTemplate="{StaticResource ReadoutTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+
+                        <StackPanel Grid.Column="1">
+                            <Grid>
+                                <controls:SpeedGauge x:Name="SpeedGauge" Width="64" Height="33"
+                                                     IsStandby="{Binding DataContext.IsStartupLoading, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=False}"
+                                                     Speed="{Binding CardSpeed.GaugeValue, Mode=OneWay}"
+                                                     TypicalSpeed="{Binding CardSpeed.TypicalGaugeValue, Mode=OneWay}"/>
+                                <!-- 「120%/h」のように桁が多くても、針と重ならない幅に縮める -->
+                                <Viewbox StretchDirection="DownOnly" MaxWidth="33" Margin="0,0,0,-2" IsHitTestVisible="False"
+                                         HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                                <TextBlock x:Name="SpeedRateText" FontFamily="Bahnschrift, Segoe UI" FontSize="15" FontWeight="Bold">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#A9B7B1"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CardSpeed.IsInUse}" Value="True">
+                                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style><Run Text="{Binding CardSpeed.RateText, Mode=OneWay}"/><Run Text="%/h" FontSize="8.5"/></TextBlock>
+                                </Viewbox>
+                            </Grid>
+                            <TextBlock x:Name="SpeedWindowText" Text="{Binding CardSpeed.WindowLabel}"
+                                       FontSize="8" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                        </StackPanel>
+
+                        <ContentPresenter x:Name="SpeedRange" Grid.Column="2" Margin="0,5,0,0" Content="{Binding CardSpeed.Range}" ContentTemplate="{StaticResource ReadoutTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+
                 <!-- 下部: 移動ボタン (並び替え用) -->
-                <Grid Grid.Row="2" Margin="0,2,0,0">
+                <Grid Grid.Row="3" Margin="0,2,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
