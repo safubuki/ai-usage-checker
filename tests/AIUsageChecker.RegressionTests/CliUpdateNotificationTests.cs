@@ -351,8 +351,8 @@ internal static class CliUpdateNotificationTests
             var root = (FrameworkElement)window.Content;
             void Layout()
             {
-                root.Measure(new Size(498, 382));
-                root.Arrange(new Rect(0, 0, 498, 382));
+                root.Measure(new Size(498, 406));
+                root.Arrange(new Rect(0, 0, 498, 406));
                 root.UpdateLayout();
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
             }
@@ -382,7 +382,7 @@ internal static class CliUpdateNotificationTests
                 .Select(index => Bounds((FrameworkElement)cards.ItemContainerGenerator.ContainerFromIndex(index), root))),
                 "実際のメイン画面で通知がカードの寸法・位置を変えました");
             Check.Equal(498d, window.Width, "アプリの幅を変えないでください");
-            Check.Equal(382d, window.Height, "メーター表示時のアプリの高さは382に保ってください");
+            Check.Equal(406d, window.Height, "メーター表示時のアプリの高さは406に保ってください");
             var noticeBounds = Bounds(notice, root);
             var shadowBounds = noticeBounds;
             shadowBounds.Inflate(0, 4);
@@ -419,7 +419,7 @@ internal static class CliUpdateNotificationTests
             Layout();
             Check.Equal(Visibility.Visible, notice.Visibility, "詳細を閉じた後にCLI更新通知が戻りません");
             Check.Equal(0, settings.AnnouncedCliUpdates.Count, "実際には表示していないウィンドウの通知を既読にしました");
-            var bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(498, 406, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -454,7 +454,7 @@ internal static class CliUpdateNotificationTests
                 successBorder.G > successBorder.R && successText.G > successText.R,
                 "すべて成功した更新結果の背景・枠・文字をグリーン系にしてください");
             Check.Equal(noticeBounds, Bounds(notice, root), "更新結果の配色変更で通知の位置・寸法が変わりました");
-            bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 406, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -466,7 +466,7 @@ internal static class CliUpdateNotificationTests
             Check.Equal("未契約", claudeBadge.Text, "CLI更新完了後にClaudeのバッジが未契約に戻りません");
             Check.True(Descendants<TextBlock>(claudeCard).Any(text => text.Text == "未契約"),
                 "CLI更新でClaudeの未契約情報が消えました");
-            bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 406, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -486,7 +486,7 @@ internal static class CliUpdateNotificationTests
             Check.True(cardBoundsBeforeOff.SequenceEqual(Enumerable.Range(0, context.Items.Count)
                 .Select(index => Bounds((FrameworkElement)cards.ItemContainerGenerator.ContainerFromIndex(index), root))),
                 "おすすめモードOFF時に5枚カードの配置が変わりました");
-            bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 406, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -502,7 +502,7 @@ internal static class CliUpdateNotificationTests
             context.RecommendedQuotaSummary = "5h 80% / 週次 85%";
             context.RecommendedStatusNote = "残3.5日・優先消化";
             Layout();
-            bitmap = new RenderTargetBitmap(498, 382, 96, 96, PixelFormats.Pbgra32);
+            bitmap = new RenderTargetBitmap(498, 406, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -519,13 +519,31 @@ internal static class CliUpdateNotificationTests
             Check.Equal((2, 2, Visibility.Collapsed), (bars.Items.Count, nextList.Items.Count, quotaLine.Visibility), "広いパネルの内容が正しくありません");
             Check.True(Bounds(recCard, root).Contains(Bounds(nextList, root)) && Bounds(bars, root).Bottom < Bounds(nextList, root).Top,
                 "広いパネルの内容がはみ出しているか重なっています");
-            Check.Equal(162d, recContainer.ActualHeight, "おすすめパネルの枠がカードと同じ高さではありません");
+            Check.Equal(174d, recContainer.ActualHeight, "おすすめパネルの枠がカードと同じ高さではありません");
+
+            // 残量 (FUEL) と速度 (SPEED) は、重ならずに上下で対になる
+            foreach (var card in cardViews)
+            {
+                var fuel = Bounds((FrameworkElement)card.FindName("FuelPanel"), card);
+                var speed = (FrameworkElement)card.FindName("SpeedMeter");
+                Check.True(((FrameworkElement)card.FindName("FuelCaption")).IsVisible || ((FrameworkElement)card.FindName("FuelCaption")).Visibility == Visibility.Visible, "残量の計器盤にFUELの見出しがありません");
+                Check.True(new Rect(0, 0, card.ActualWidth, card.ActualHeight).Contains(fuel), $"残量の計器盤がカードからはみ出しています: {fuel}");
+                if (speed.Visibility == Visibility.Visible)
+                {
+                    var speedBounds = Bounds(speed, card);
+                    Check.True(fuel.Bottom <= speedBounds.Top && fuel.Left == speedBounds.Left && fuel.Width == speedBounds.Width, $"FUELとSPEEDの計器盤がそろっていません: {fuel} / {speedBounds}");
+                }
+            }
+            var recFuel = (FrameworkElement)((Button)recCard).Template.FindName("RecFuelCaption", recCard);
+            Check.Equal(Visibility.Visible, recFuel.Visibility, "広いおすすめパネルにFUELの見出しがありません");
 
             context.IsSpeedMeterEnabled = false;
             foreach (var item in context.Items) item.IsSpeedMeterEnabled = false;
             root.Measure(new Size(498, 302));
             root.Arrange(new Rect(0, 0, 498, 302));
             root.UpdateLayout();
+            Check.True(cardViews.All(card => ((FrameworkElement)card.FindName("FuelCaption")).Visibility == Visibility.Collapsed) && recFuel.Visibility == Visibility.Collapsed,
+                "メーターOFF時にFUELの見出しが残っています");
             Check.True(cardViews.All(card => card.ActualHeight == 122d), "メーターOFF時にカードが従来の高さ122へ戻りません");
             Check.Equal((122d, 140d, 100d), (recContainer.ActualHeight, recCard.ActualWidth, recCard.ActualHeight), "メーターOFF時のおすすめパネルが従来の寸法ではありません");
             Check.Equal((Visibility.Collapsed, Visibility.Visible), (bars.Visibility, quotaLine.Visibility), "メーターOFF時のおすすめパネルが従来の内容ではありません");

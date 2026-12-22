@@ -576,7 +576,7 @@ internal static class RecommendationTests
         };
         foreach (var item in items) UsageSpeedMeter.Apply(item, paces, BaseNow);
 
-        // 1. カード一覧の描画検証 (1位シアン枠 + 順位バッジ + コンパクト寸法154x162)
+        // 1. カード一覧の描画検証 (1位シアン枠 + 順位バッジ + コンパクト寸法154x174)
         var panel = new WrapPanel
         {
             Width = 474,
@@ -595,8 +595,8 @@ internal static class RecommendationTests
         panel.Children.Add(new UsageCardView { DataContext = widest, Width = 154, Margin = new Thickness(2) });
 
         panel.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-        panel.Measure(new Size(474, 336));
-        panel.Arrange(new Rect(0, 0, 474, 336));
+        panel.Measure(new Size(474, 360));
+        panel.Arrange(new Rect(0, 0, 474, 360));
         panel.UpdateLayout();
         panel.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
         panel.UpdateLayout();
@@ -605,7 +605,7 @@ internal static class RecommendationTests
         {
             var item = (AiUsageItem)card.DataContext;
             Check.Equal(154d, card.ActualWidth, $"{item.DisplayName}: 順位バッジ追加でカード幅が変わりました");
-            Check.Equal(162d, card.ActualHeight, $"{item.DisplayName}: 速度計を含むカード高さが162ではありません");
+            Check.Equal(174d, card.ActualHeight, $"{item.DisplayName}: 速度計を含むカード高さが174ではありません");
 
             var badge = card.FindName("RecommendationRankBadge") as Border
                 ?? throw new InvalidOperationException($"{item.DisplayName}: 順位バッジが見つかりません");
@@ -669,8 +669,8 @@ internal static class RecommendationTests
         // おすすめモードOFF時は従来の見出し位置 (下余白2px) に戻る
         var offCard = new UsageCardView { DataContext = new AiUsageItem { ServiceType = AiServiceType.Claude, DisplayName = "Claude" }, Width = 154 };
         offCard.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-        offCard.Measure(new Size(154, 162));
-        offCard.Arrange(new Rect(0, 0, 154, 162));
+        offCard.Measure(new Size(154, 174));
+        offCard.Arrange(new Rect(0, 0, 154, 174));
         var offHeader = offCard.FindName("CardHeader") as Grid
             ?? throw new InvalidOperationException("OFF時の見出しが見つかりません");
         Check.Equal(new Thickness(0, 0, 0, 2), offHeader.Margin, "おすすめモードOFF時に見出しが従来位置へ戻りません");
@@ -678,7 +678,7 @@ internal static class RecommendationTests
         Check.Equal(new Thickness(0), ((StackPanel)offCard.FindName("SecondaryLimitTextColumn")).Margin, "おすすめモードOFF時に本文(下段)が従来位置へ戻りません");
         Check.Equal(new Thickness(0, 0, 2, 0), ((StackPanel)offCard.FindName("SingleLimitTextColumn")).Margin, "おすすめモードOFF時に本文(単一)が従来位置へ戻りません");
 
-        SaveImage(panel, 474, 336, "cards-recommendation-planA.png");
+        SaveImage(panel, 474, 360, "cards-recommendation-planA.png");
 
         // 2. 設定ポップアップの描画検証
         var settingsVm = new RecommendationSettingsViewModel(settings, () => { });

@@ -163,5 +163,27 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+
+        <!-- 計器盤の見出し (FUEL = 残量 / SPEED = 消費速度)。カードとおすすめパネルで共通 -->
+        <Style x:Key="InstrumentCaptionStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="7.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI"/>
+            <Setter Property="Foreground" Value="#5EEAD4"/>
+            <Setter Property="Opacity" Value="0.85"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <DrawingImage x:Key="FuelPumpImage">
+            <DrawingImage.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#5EEAD4" Geometry="F0 M0,9.4 V0.9 Q0,0 0.9,0 H5.1 Q6,0 6,0.9 V9.4 Z M1.3,1.4 V4 H4.7 V1.4 Z"/>
+                    <GeometryDrawing Geometry="M6,5 H7 Q7.7,5 7.7,5.7 V7.4 Q7.7,8.2 8.4,8.2 Q9.1,8.2 9.1,7.4 V3.2 L7.5,1.6">
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#5EEAD4" Thickness="0.9"/>
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                </DrawingGroup>
+            </DrawingImage.Drawing>
+        </DrawingImage>
     </Application.Resources>
 </Application>

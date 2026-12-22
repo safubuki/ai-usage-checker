@@ -32,6 +32,8 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <SolidColorBrush x:Key="InstrumentPanelBackground" Color="#0CFFFFFF"/>
+        <SolidColorBrush x:Key="InstrumentPanelBorder" Color="#16FFFFFF"/>
     </UserControl.Resources>
 
     <Grid Cursor="Hand">
@@ -60,7 +62,7 @@
                     <Style.Triggers>
                         <!-- メーターのない未契約カードも含めて高さをそろえる -->
                         <DataTrigger Binding="{Binding IsSpeedMeterEnabled}" Value="True">
-                            <Setter Property="MinHeight" Value="162"/>
+                            <Setter Property="MinHeight" Value="174"/>
                         </DataTrigger>
 
                         <!-- おすすめ1位: 静かなシアン系アクセント枠＋穏やかな光彩 (どのAI・どの枠でも同じ色で固定) -->
@@ -166,109 +168,147 @@
 
                     <!-- CLIバッジ -->
                     <Border x:Name="CliStatusBadge" Grid.Column="1" Height="16" VerticalAlignment="Center"
-                            Background="{Binding CliInfo.StatusBadgeText, Converter={StaticResource StatusBadgeBrushConverter}}" 
-                            CornerRadius="4" 
+                            Background="{Binding CliInfo.StatusBadgeText, Converter={StaticResource StatusBadgeBrushConverter}}"
+                            CornerRadius="4"
                             Padding="4,1">
-                        <TextBlock Text="{Binding CliInfo.StatusBadgeText}" 
-                                   FontSize="9" 
+                        <TextBlock Text="{Binding CliInfo.StatusBadgeText}"
+                                   FontSize="9"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center" HorizontalAlignment="Center"
                                    Foreground="{Binding CliInfo.StatusBadgeText, Converter={StaticResource StatusBadgeTextBrushConverter}}"/>
                     </Border>
                 </Grid>
 
-                <!-- 中央部: 利用制限表示 -->
-                <Grid Grid.Row="1" VerticalAlignment="Center" Margin="0,1">
-                    <!-- パターンA: 2重制限表示 (5時間制限 ＋ 週次制限の両方がある場合)
-                         Antigravity カードでは下部の切替ボタンにより Gemini枠 / 外部モデル枠 に切り替わる -->
-                    <StackPanel Visibility="{Binding CardSecondaryLimit, Converter={StaticResource NullToVisibilityConverter}}" 
-                                VerticalAlignment="Center">
-                        <!-- 1段目: 5時間制限 -->
-                        <Grid Margin="0,0,0,1">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel x:Name="PrimaryLimitTextColumn" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource LimitTextColumnStyle}">
-                                <TextBlock Text="{Binding CardPrimaryLimit.Title}" FontSize="10" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding CardPrimaryLimit.ResetTimeText}" FontSize="9" FontWeight="Medium" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                            <TextBlock Grid.Column="1" 
-                                       Text="{Binding CardPrimaryLimit.DisplayPercentString}" 
-                                       FontSize="11" FontWeight="Bold" Foreground="#F3F4F6" 
-                                       VerticalAlignment="Center" Margin="2,0,4,0"/>
-                            <Grid Grid.Column="2" Width="22" Height="22" VerticalAlignment="Center">
-                                <controls:CircularProgressBar 
-                                    Percentage="{Binding CardPrimaryLimit.RemainingPercent}"
-                                    ProgressBrush="{Binding CardPrimaryLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
-                                    StrokeThickness="2.5"/>
-                            </Grid>
-                        </Grid>
-
-                        <!-- 区切り線 -->
-                        <Border Height="1" Background="#26342E" Margin="0,1,0,1"/>
-
-                        <!-- 2段目: 週次制限 -->
-                        <Grid Margin="0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel x:Name="SecondaryLimitTextColumn" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource LimitTextColumnStyle}">
-                                <TextBlock Text="{Binding CardSecondaryLimit.Title}" FontSize="10" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding CardSecondaryLimit.ResetTimeText}" FontSize="9" FontWeight="Medium" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                            <TextBlock Grid.Column="1" 
-                                       Text="{Binding CardSecondaryLimit.DisplayPercentString}" 
-                                       FontSize="11" FontWeight="Bold" Foreground="#F3F4F6" 
-                                       VerticalAlignment="Center" Margin="2,0,4,0"/>
-                            <Grid Grid.Column="2" Width="22" Height="22" VerticalAlignment="Center">
-                                <controls:CircularProgressBar 
-                                    Percentage="{Binding CardSecondaryLimit.RemainingPercent}"
-                                    ProgressBrush="{Binding CardSecondaryLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
-                                    StrokeThickness="2.5"/>
-                            </Grid>
-                        </Grid>
-                    </StackPanel>
-
-                    <!-- パターンB: 単一制限表示 (Grok, Copilot, Claude 等) -->
-                    <Grid Visibility="{Binding CardSecondaryLimit, Converter={StaticResource NullToVisibilityConverter}, ConverterParameter=Inverse}" 
-                          VerticalAlignment="Center">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <!-- 左側: メイン制限名とリセット時間 -->
-                        <StackPanel x:Name="SingleLimitTextColumn" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource SingleLimitTextColumnStyle}">
-                            <TextBlock Text="{Binding CardPrimaryLimit.Title}" FontSize="11" FontWeight="SemiBold" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding CardPrimaryLimit.ResetTimeText}" FontSize="10" FontWeight="SemiBold" Foreground="#E2E8F0" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
-                            <TextBlock Text="{Binding SubTitle}" FontSize="8.5" Foreground="#6B7280" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                <!-- 中央部: 利用制限表示。スピードメーターの表示中は、残量 (FUEL) と速度 (SPEED) が対になるよう計器盤にする -->
+                <Border x:Name="FuelPanel" Grid.Row="1" CornerRadius="7">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Margin" Value="0,1"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSpeedMeterEnabled}" Value="True">
+                                    <Setter Property="Margin" Value="-3,2,-3,0"/>
+                                    <Setter Property="Padding" Value="2,0,2,1"/>
+                                    <Setter Property="Background" Value="{StaticResource InstrumentPanelBackground}"/>
+                                    <Setter Property="BorderBrush" Value="{StaticResource InstrumentPanelBorder}"/>
+                                    <Setter Property="BorderThickness" Value="1"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel x:Name="FuelCaption" Orientation="Horizontal" Margin="3,1,0,-1"
+                                    Visibility="{Binding IsSpeedMeterEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Image Source="{StaticResource FuelPumpImage}" Height="7" Margin="0,0,2.5,0" Opacity="0.85" VerticalAlignment="Center"/>
+                            <TextBlock Text="FUEL" Style="{StaticResource InstrumentCaptionStyle}"/>
                         </StackPanel>
+                        <Grid Grid.Row="1" VerticalAlignment="Center">
+                            <!-- パターンA: 2重制限表示 (5時間制限 ＋ 週次制限の両方がある場合)
+                                 Antigravity カードでは下部の切替ボタンにより Gemini枠 / 外部モデル枠 に切り替わる -->
+                            <StackPanel Visibility="{Binding CardSecondaryLimit, Converter={StaticResource NullToVisibilityConverter}}"
+                                        VerticalAlignment="Center">
+                                <!-- 1段目: 5時間制限 -->
+                                <Grid Margin="0,0,0,1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel x:Name="PrimaryLimitTextColumn" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource LimitTextColumnStyle}">
+                                        <TextBlock Text="{Binding CardPrimaryLimit.Title}" FontSize="10" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding CardPrimaryLimit.ResetTimeText}" FontSize="9" FontWeight="Medium" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding CardPrimaryLimit.DisplayPercentString}"
+                                               FontSize="11" FontWeight="Bold" Foreground="#F3F4F6"
+                                               VerticalAlignment="Center" Margin="2,0,4,0"/>
+                                    <Grid Grid.Column="2" Width="22" Height="22" VerticalAlignment="Center">
+                                        <controls:CircularProgressBar
+                                            Percentage="{Binding CardPrimaryLimit.RemainingPercent}"
+                                            ProgressBrush="{Binding CardPrimaryLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
+                                            StrokeThickness="2.5"/>
+                                    </Grid>
+                                </Grid>
 
-                        <!-- 右側: 円形プログレスリングとパーセンテージ -->
-                        <Grid Grid.Column="1" Width="44" Height="44" Margin="4,0,0,0">
-                            <controls:CircularProgressBar 
-                                Percentage="{Binding CardPrimaryLimit.RemainingPercent}"
-                                ProgressBrush="{Binding CardPrimaryLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
-                                StrokeThickness="3.5"/>
-                            <TextBlock Text="{Binding CardPrimaryLimit.DisplayPercentString}" 
-                                       FontSize="11" 
-                                       FontWeight="Bold" 
-                                       Foreground="#E5E7EB" 
-                                       HorizontalAlignment="Center" 
-                                       VerticalAlignment="Center"/>
+                                <!-- 区切り線 -->
+                                <Border Height="1" Margin="0,1,0,1">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#26342E"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSpeedMeterEnabled}" Value="True">
+                                                    <Setter Property="Background" Value="#1EFFFFFF"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
+
+                                <!-- 2段目: 週次制限 -->
+                                <Grid Margin="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel x:Name="SecondaryLimitTextColumn" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource LimitTextColumnStyle}">
+                                        <TextBlock Text="{Binding CardSecondaryLimit.Title}" FontSize="10" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding CardSecondaryLimit.ResetTimeText}" FontSize="9" FontWeight="Medium" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding CardSecondaryLimit.DisplayPercentString}"
+                                               FontSize="11" FontWeight="Bold" Foreground="#F3F4F6"
+                                               VerticalAlignment="Center" Margin="2,0,4,0"/>
+                                    <Grid Grid.Column="2" Width="22" Height="22" VerticalAlignment="Center">
+                                        <controls:CircularProgressBar
+                                            Percentage="{Binding CardSecondaryLimit.RemainingPercent}"
+                                            ProgressBrush="{Binding CardSecondaryLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
+                                            StrokeThickness="2.5"/>
+                                    </Grid>
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- パターンB: 単一制限表示 (Grok, Copilot, Claude 等) -->
+                            <Grid Visibility="{Binding CardSecondaryLimit, Converter={StaticResource NullToVisibilityConverter}, ConverterParameter=Inverse}"
+                                  VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- 左側: メイン制限名とリセット時間 -->
+                                <StackPanel x:Name="SingleLimitTextColumn" Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource SingleLimitTextColumnStyle}">
+                                    <TextBlock Text="{Binding CardPrimaryLimit.Title}" FontSize="11" FontWeight="SemiBold" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding CardPrimaryLimit.ResetTimeText}" FontSize="10" FontWeight="SemiBold" Foreground="#E2E8F0" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                    <TextBlock Text="{Binding SubTitle}" FontSize="8.5" Foreground="#6B7280" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+
+                                <!-- 右側: 円形プログレスリングとパーセンテージ -->
+                                <Grid Grid.Column="1" Width="44" Height="44" Margin="4,0,0,0">
+                                    <controls:CircularProgressBar
+                                        Percentage="{Binding CardPrimaryLimit.RemainingPercent}"
+                                        ProgressBrush="{Binding CardPrimaryLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
+                                        StrokeThickness="3.5"/>
+                                    <TextBlock Text="{Binding CardPrimaryLimit.DisplayPercentString}"
+                                               FontSize="11"
+                                               FontWeight="Bold"
+                                               Foreground="#E5E7EB"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Grid>
+                            </Grid>
                         </Grid>
                     </Grid>
-                </Grid>
+                </Border>
 
                 <!-- 計器盤 (車のインパネ風): 中央の針と数字が今の消費速度で、どの枠の速度かを下に明記する。
                      左は週次・月次枠を1日平均で何%使っているか、右は残り時間や回復までの時間。
                      背景は半透明にし、おすすめ・枯渇などで変わるカードの色になじませる -->
                 <Border x:Name="SpeedMeter" Grid.Row="2" Margin="-3,2,-3,0" Padding="2,2,2,2"
-                        CornerRadius="7" Background="#0CFFFFFF" BorderBrush="#16FFFFFF" BorderThickness="1"
+                        CornerRadius="7" Background="{StaticResource InstrumentPanelBackground}" BorderBrush="{StaticResource InstrumentPanelBorder}" BorderThickness="1"
                         ToolTip="{Binding CardSpeed.ToolTip}"
                         Visibility="{Binding CardSpeed, Converter={StaticResource NullToVisibilityConverter}}">
                     <Border.Resources>
@@ -298,8 +338,7 @@
                         </Grid.ColumnDefinitions>
 
                         <!-- 残量ではなく速度の表示であることを示す見出し -->
-                        <TextBlock x:Name="SpeedCaption" Grid.ColumnSpan="3" Text="SPEED" FontSize="7.5" FontWeight="SemiBold"
-                                   FontFamily="Bahnschrift, Segoe UI" Foreground="#5EEAD4" Opacity="0.85"
+                        <TextBlock x:Name="SpeedCaption" Grid.ColumnSpan="3" Text="SPEED" Style="{StaticResource InstrumentCaptionStyle}"
                                    HorizontalAlignment="Left" VerticalAlignment="Top" Margin="3,0,0,0"/>
 
                         <ContentPresenter x:Name="SpeedSub" Margin="0,5,0,0" Content="{Binding CardSpeed.Sub}" ContentTemplate="{StaticResource ReadoutTemplate}"
@@ -314,17 +353,17 @@
                                 <!-- 「120%/h」のように桁が多くても、針と重ならない幅に縮める -->
                                 <Viewbox StretchDirection="DownOnly" MaxWidth="33" Margin="0,0,0,-2" IsHitTestVisible="False"
                                          HorizontalAlignment="Center" VerticalAlignment="Bottom">
-                                <TextBlock x:Name="SpeedRateText" FontFamily="Bahnschrift, Segoe UI" FontSize="15" FontWeight="Bold">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="#A9B7B1"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding CardSpeed.IsInUse}" Value="True">
-                                                    <Setter Property="Foreground" Value="#FFFFFF"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style><Run Text="{Binding CardSpeed.RateText, Mode=OneWay}"/><Run Text="%/h" FontSize="8.5"/></TextBlock>
+                                    <TextBlock x:Name="SpeedRateText" FontFamily="Bahnschrift, Segoe UI" FontSize="15" FontWeight="Bold">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#A9B7B1"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CardSpeed.IsInUse}" Value="True">
+                                                        <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style><Run Text="{Binding CardSpeed.RateText, Mode=OneWay}"/><Run Text="%/h" FontSize="8.5"/></TextBlock>
                                 </Viewbox>
                             </Grid>
                             <TextBlock x:Name="SpeedWindowText" Text="{Binding CardSpeed.WindowLabel}"

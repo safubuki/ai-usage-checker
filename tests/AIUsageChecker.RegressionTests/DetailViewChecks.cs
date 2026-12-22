@@ -283,7 +283,7 @@ internal static class DetailViewChecks
         var card = new UsageCardView { DataContext = item, Width = 154 };
         void ArrangeCard()
         {
-            var size = new Size(154, 162);
+            var size = new Size(154, 174);
             card.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
             card.Measure(size);
             card.Arrange(new Rect(size));

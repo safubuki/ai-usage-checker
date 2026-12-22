@@ -46,8 +46,8 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
     }
 
-    // カードの高さ (メーターあり162 / なし122) の2段分の差。MainWindow.xaml と UsageCardView.xaml の寸法に合わせる。
-    private const double WindowHeightWithMeter = 382;
+    // カードの高さ (メーターあり174 / なし122) の2段分の差。MainWindow.xaml と UsageCardView.xaml の寸法に合わせる。
+    private const double WindowHeightWithMeter = 406;
     private const double CompactWindowHeight = 302;
     private double NormalWindowHeight => _viewModel.IsSpeedMeterEnabled ? WindowHeightWithMeter : CompactWindowHeight;
 

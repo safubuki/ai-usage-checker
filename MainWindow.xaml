@@ -8,7 +8,7 @@
         mc:Ignorable="d" 
         Title="Turtle AI Usage Checker" 
         Icon="assets/app.ico"
-        Height="382" Width="498"
+        Height="406" Width="498"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -280,7 +280,7 @@
                                 <Setter Property="Height" Value="122"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsSpeedMeterEnabled}" Value="True">
-                                        <Setter Property="Height" Value="162"/>
+                                        <Setter Property="Height" Value="174"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -298,7 +298,7 @@
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsSpeedMeterEnabled}" Value="True">
                                             <Setter Property="Width" Value="152"/>
-                                            <Setter Property="Height" Value="160"/>
+                                            <Setter Property="Height" Value="172"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -374,8 +374,12 @@
                                                            TextTrimming="CharacterEllipsis"
                                                            Margin="0,2,0,0"/>
                                                 <!-- 広いパネルでは、残量を文字の代わりにバーで示す -->
+                                                <StackPanel x:Name="RecFuelCaption" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                                                    <Image Source="{StaticResource FuelPumpImage}" Height="7" Margin="0,0,2.5,0" Opacity="0.85" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="FUEL" Style="{StaticResource InstrumentCaptionStyle}"/>
+                                                </StackPanel>
                                                 <ItemsControl x:Name="RecQuotaBars" ItemsSource="{Binding RecommendedQuotas}" Focusable="False"
-                                                              Margin="0,5,0,1" Visibility="Collapsed">
+                                                              Margin="0,1,0,1" Visibility="Collapsed">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
                                                             <Grid Margin="0,1.5">
@@ -457,6 +461,7 @@
 
                                         <DataTrigger Binding="{Binding IsRecommendationDetailVisible}" Value="True">
                                             <Setter TargetName="RecQuotaText" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="RecFuelCaption" Property="Visibility" Value="Visible"/>
                                             <Setter TargetName="RecQuotaBars" Property="Visibility" Value="Visible"/>
                                             <Setter TargetName="RecStatusText" Property="Visibility" Value="Collapsed"/>
                                             <Setter TargetName="RecDetailText" Property="Visibility" Value="Visible"/>
