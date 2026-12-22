@@ -23,6 +23,7 @@ public class MainViewModel : ViewModelBase
     private readonly UsageHistoryService _usageHistory;
     private readonly UsageRefreshPlanner _refreshPlanner;
     private readonly DispatcherTimer _autoRefreshTimer;
+    private readonly AiStartSignalListener _startSignalListener;
 
     private AppSettings _settings;
     private ObservableCollection<AiUsageItem> _items = new();
@@ -171,7 +172,7 @@ public class MainViewModel : ViewModelBase
     public IReadOnlyList<RecommendationNextCandidate> RecommendedNextCandidates => RecommendationSummary.NextCandidates;
 
     public bool IsSpeedMeterEnabled => _settings.Recommendation.ShowSpeedMeter;
-    public string SpeedMeterToggleMenuHeader => IsSpeedMeterEnabled ? "スピードメーターを隠す" : "スピードメーターを表示する";
+    public string SpeedMeterToggleMenuHeader => IsSpeedMeterEnabled ? "ペースメーターを隠す" : "ペースメーターを表示する";
     /// <summary>メーター表示でカードが高い時だけ、おすすめパネルも広げて残量バーと次点を詳しく出す</summary>
     public bool IsRecommendationDetailVisible => IsSpeedMeterEnabled && HasRecommendation;
     public string RecommendedNextCandidatesText => RecommendationSummary.NextCandidatesText;
@@ -269,7 +270,7 @@ public class MainViewModel : ViewModelBase
             OnPropertyChanged(nameof(IsSpeedMeterEnabled));
             OnPropertyChanged(nameof(SpeedMeterToggleMenuHeader));
             OnPropertyChanged(nameof(IsRecommendationDetailVisible));
-        });
+        }, new AiStartHookInstaller());
 
         // コマンド初期化
         RefreshAllCommand = new RelayCommand(async () => await RefreshAllAsync(),
@@ -365,6 +366,9 @@ public class MainViewModel : ViewModelBase
         _autoRefreshTimer = new DispatcherTimer { Interval = RefreshCheckInterval };
         _autoRefreshTimer.Tick += async (_, _) => await AutoRefreshAsync();
         _autoRefreshTimer.Start();
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        _startSignalListener = new AiStartSignalListener(service => dispatcher.InvokeAsync(() => OnWorkStarted(service)));
+        dispatcher.InvokeAsync(RecommendationSettingsVm.ApplyStartHook, DispatcherPriority.ApplicationIdle);
 
         // データの初期化
         InitializeItems();
@@ -560,6 +564,14 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    private void OnWorkStarted(AiServiceType service)
+    {
+        var now = DateTime.Now;
+        _refreshPlanner.MarkWorkStarted(service, now);
+        // 前回の取得から時間がたっていれば、確認タイマーを待たずに取得する。
+        if (_refreshPlanner.GetDue([service], [], now).Count > 0) _ = AutoRefreshAsync();
+    }
+
     private async Task AutoRefreshAsync()
     {
         if (DateTime.UtcNow - _lastCliStatusRefreshUtc >= CliStatusRefreshInterval)
@@ -576,7 +588,7 @@ public class MainViewModel : ViewModelBase
             await RefreshAsync(due, isSilent: true, checkCliStatus: false);
             return;
         }
-        // 取得しない間も「回復まで」の時間は進むため、手元の記録だけで計算し直す (通信なし)。
+        // 取得しない間も経過時間とともにペースは下がるため、手元の記録だけで計算し直す (通信なし)。
         var now = DateTime.Now;
         UpdateSpeedMeters(_usageHistory.GetProfiles(now), now);
     }
@@ -683,7 +695,7 @@ public class MainViewModel : ViewModelBase
         var now = DateTime.Now;
         _refreshPlanner.MarkFetched(item, now);
         _usageHistory.Record(item, now);
-        // 応答の遅いAIを待たず、届いたAIから速度計も表示する。
+        // 応答の遅いAIを待たず、届いたAIからペースメーターも表示する。
         UsageSpeedMeter.Apply(item, _usageHistory.GetProfiles(now), now);
     }
 

@@ -69,9 +69,15 @@ public class RecommendationSettings
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
-    /// カードのスピードメーターを表示するか。おすすめモードのON/OFFとは独立。
+    /// カードのペースメーターを表示するか。おすすめモードのON/OFFとは独立。
     /// </summary>
     public bool ShowSpeedMeter { get; set; } = true;
+
+    /// <summary>
+    /// AIが動き始めた時に残量を取得するか。ONの間は、各AIツールの設定に開始を知らせるフックを足しておく。
+    /// ほかのツールの設定を変えるため、利用者が選ぶまで (null) はOFFとして扱う。
+    /// </summary>
+    public bool? RefreshOnWorkStart { get; set; }
 
     /// <summary>
     /// 優先度の効き方。既定 (および設定ファイルに項目がない旧設定) は「強め」。

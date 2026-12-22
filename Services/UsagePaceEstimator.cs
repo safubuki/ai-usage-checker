@@ -21,11 +21,6 @@ internal static class UsagePaceEstimator
     private static readonly TimeSpan MinBurstDuration = TimeSpan.FromMinutes(15);
     private const double RecencyHalfLifeDays = 5.0;
 
-    // 今の速度として見る範囲 (Window) と、1%の丸めを急加速と見せないための最短の時間 (MinDuration)。
-    // 使い終わると Window の時間をかけて 0 まで下がる。週次・月次枠は減り方が細かいため長めに均す。
-    internal static readonly (TimeSpan Window, TimeSpan MinDuration) FiveHourSpeed = (TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(5));
-    internal static readonly (TimeSpan Window, TimeSpan MinDuration) LongTermSpeed = (TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(20));
-
     // 1回分の十分な観測とみなす消費量 (%)。これ未満は重みを下げ、これ以上でも重みは増やさない。
     private const double SubstantialFiveHour = 20.0;
     private const double SubstantialLongTerm = 3.0;
@@ -55,10 +50,8 @@ internal static class UsagePaceEstimator
         {
             FiveHourPerHour = fiveHourRate,
             FiveHourConfidence = fiveHourConfidence,
-            FiveHourCurrentPerHour = MeasureCurrentSpeed(samples, x => x.FiveHour, x => x.FiveHourResetAt, FiveHourSpeed, now),
             LongTermPerHour = longRate,
             LongTermConfidence = longConfidence,
-            LongTermCurrentPerHour = MeasureCurrentSpeed(samples, x => x.LongTerm, x => x.LongTermResetAt, LongTermSpeed, now),
             LongTermPerFiveHour = ratio,
             RatioConfidence = ratioConfidence,
             LongTermPerDay = perDay,
@@ -95,28 +88,6 @@ internal static class UsagePaceEstimator
             typical *= Math.Sqrt(Math.Clamp(latest.PerHour / typical, 0.5, 2.0));
         }
         return (typical, total / (total + 1.0));
-    }
-
-    /// <summary>最後の取得までの短い範囲で実際に減った量から、今の速度を出す。学習を待たず使い始めから分かる。</summary>
-    private static double? MeasureCurrentSpeed(IReadOnlyList<UsageSample> samples,
-        Func<UsageSample, double?> value, Func<UsageSample, DateTime?> resetAt, (TimeSpan Window, TimeSpan MinDuration) range, DateTime now)
-    {
-        if (samples.Count < 2) return null;
-        var end = samples[^1].LastAt;
-        // 取得が止まっている間は、今の速度が分からない。
-        if (now - end > MaxMeasuredGap) return null;
-
-        double used = 0;
-        var start = end;
-        for (int i = samples.Count - 1; i > 0 && samples[i].FirstAt > end - range.Window; i--)
-        {
-            var before = samples[i - 1];
-            if (samples[i].FirstAt - before.LastAt > MaxMeasuredGap) break;
-            used += Consumed(value(before), value(samples[i]), resetAt(before), samples[i].FirstAt).Used;
-            start = before.LastAt;
-        }
-        if (used <= 0) return null;
-        return used / Math.Max((end - start).TotalHours, range.MinDuration.TotalHours);
     }
 
     private static List<Burst> FindBursts(IReadOnlyList<UsageSample> samples,

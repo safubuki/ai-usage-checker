@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using AIUsageChecker.Models;
+using AIUsageChecker.Services;
 
 namespace AIUsageChecker.ViewModels;
 
@@ -89,11 +91,16 @@ public class RecommendationSettingsViewModel : ViewModelBase
 {
     private readonly RecommendationSettings _settings;
     private readonly Action _onSettingsChanged;
+    private readonly AiStartHookInstaller? _startHookInstaller;
+    private IReadOnlyList<string> _startHookTools = [];
+    private string _startHookProblem = "";
     private bool _isOpen;
 
-    public RecommendationSettingsViewModel(RecommendationSettings settings, Action onSettingsChanged)
+    /// <param name="startHookInstaller">null なら、各AIツールの設定には触らない</param>
+    public RecommendationSettingsViewModel(RecommendationSettings settings, Action onSettingsChanged, AiStartHookInstaller? startHookInstaller = null)
     {
         _settings = settings;
+        _startHookInstaller = startHookInstaller;
         _settings.EnsureDefaults();
         _onSettingsChanged = onSettingsChanged;
 
@@ -120,7 +127,61 @@ public class RecommendationSettingsViewModel : ViewModelBase
     public bool IsOpen
     {
         get => _isOpen;
-        set => SetProperty(ref _isOpen, value);
+        set
+        {
+            // 起動した後に、AIツールの追加や設定の変更をしていることがある。
+            if (SetProperty(ref _isOpen, value) && value) ApplyStartHook();
+        }
+    }
+
+    /// <summary>AIが動き始めた時に残量を取得するか。切り替えると、各AIツールの設定にもすぐ反映する。</summary>
+    public bool IsStartHookEnabled
+    {
+        get => _settings.RefreshOnWorkStart ?? false;
+        set
+        {
+            if (IsStartHookEnabled == value) return;
+            _settings.RefreshOnWorkStart = value;
+            ApplyStartHook();
+            NotifyChanged();
+        }
+    }
+
+    public string StartHookStatus
+    {
+        get
+        {
+            if (!IsStartHookEnabled || _startHookTools.Count == 0)
+                return _startHookProblem.Length > 0 ? _startHookProblem : "各AIの設定に、作業の開始を知らせるフックを足します";
+            string status = $"設定済み: {string.Join("・", _startHookTools)}";
+            if (_startHookProblem.Length > 0) return $"{status}\n{_startHookProblem}";
+            return _startHookTools.Contains("Codex") ? $"{status}\nCodexは、初回だけ /hooks で承認してください" : status;
+        }
+    }
+
+    /// <summary>
+    /// ON/OFFに合わせて、各AIツールの設定にフックを足す・取り除く。すでにそのとおりなら何も書き換えない。
+    /// </summary>
+    public void ApplyStartHook()
+    {
+        if (_startHookInstaller != null)
+        {
+            bool isInstalled = _startHookInstaller.GetInstalledTools().Count > 0;
+            if (_settings.RefreshOnWorkStart == null && isInstalled)
+            {
+                // 選んだ記録がなくてもフックがあれば、以前ONにしたものとして引き継ぐ。
+                _settings.RefreshOnWorkStart = true;
+                NotifyChanged();
+            }
+            bool isEnabled = IsStartHookEnabled;
+            var failed = isEnabled ? _startHookInstaller.Install() : isInstalled ? _startHookInstaller.Uninstall() : [];
+            _startHookTools = _startHookInstaller.GetInstalledTools();
+            _startHookProblem = failed.Count > 0
+                ? $"{string.Join("・", failed)} は設定ファイルを{(isEnabled ? "変更" : "元に戻")}できませんでした"
+                : isEnabled && _startHookTools.Count == 0 ? "対象のAIツールが見つかりません" : "";
+        }
+        OnPropertyChanged(nameof(IsStartHookEnabled));
+        OnPropertyChanged(nameof(StartHookStatus));
     }
 
     public bool IsEnabled
@@ -219,6 +280,7 @@ public class RecommendationSettingsViewModel : ViewModelBase
     {
         _settings.IsEnabled = true;
         _settings.ShowSpeedMeter = true;
+        // RefreshOnWorkStart は、ほかのツールの設定まで変わらないようそのままにする。
         _settings.PriorityWeight = RecommendationPriorityWeight.Strong;
         _settings.FiveHourReservePercent = 15;
         _settings.WeeklyReservePercent = 10;

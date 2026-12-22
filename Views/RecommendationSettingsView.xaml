@@ -205,14 +205,32 @@
                                               Style="{StaticResource SwitchToggle}"
                                               IsChecked="{Binding IsEnabled}"
                                               ToolTip="おすすめモードのオン／オフを切り替え（オフで右下パネルと順位表示が消えます）"/>
-                                <TextBlock Grid.Column="3" Text="スピードメーター" FontSize="12" FontWeight="Bold" Foreground="#F3F4F6"
+                                <TextBlock Grid.Column="3" Text="ペースメーター" FontSize="12" FontWeight="Bold" Foreground="#F3F4F6"
                                            VerticalAlignment="Center"
-                                           ToolTip="カードに今の消費速度を示すメーターを表示します"/>
+                                           ToolTip="カードに使用ペースと、使い切らずに持つ目安を示すメーターを表示します"/>
                                 <ToggleButton x:Name="ShowSpeedMeterToggle"
                                               Grid.Column="4"
                                               Style="{StaticResource SwitchToggle}"
                                               IsChecked="{Binding ShowSpeedMeter}"
                                               ToolTip="メーターの表示を切り替え（オフでカードとウィンドウがコンパクトになります）"/>
+                            </Grid>
+
+                            <!-- 動き始めの知らせ (各AIツールのフック) -->
+                            <Grid Margin="0,0,0,6" Background="Transparent"
+                                  ToolTip="AIに指示を送った時、前回の取得から3分以上（Antigravityは5分以上）たっていれば、すぐ残量を取得し直します。&#x0a;各AIツールの設定ファイルにフックを1つだけ足し、オフにすると取り除きます。ほかのフックや設定は変えません。&#x0a;設定した後は、開いているAIツールを開き直してください。">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <TextBlock Text="動き始めたら更新" FontSize="12" FontWeight="Bold" Foreground="#F3F4F6"/>
+                                    <TextBlock x:Name="StartHookStatusText" Text="{Binding StartHookStatus}" FontSize="10" Foreground="#B4BCC8" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ToggleButton x:Name="StartHookToggle"
+                                              Grid.Column="1"
+                                              Style="{StaticResource SwitchToggle}"
+                                              VerticalAlignment="Center"
+                                              IsChecked="{Binding IsStartHookEnabled}"/>
                             </Grid>
 
                             <!-- 優先度の効き方 (強め / 控えめ) -->

@@ -521,7 +521,7 @@ internal static class CliUpdateNotificationTests
                 "広いパネルの内容がはみ出しているか重なっています");
             Check.Equal(174d, recContainer.ActualHeight, "おすすめパネルの枠がカードと同じ高さではありません");
 
-            // 残量 (FUEL) と速度 (SPEED) は、重ならずに上下で対になる
+            // 残量 (FUEL) とペース (PACE) は、重ならずに上下で対になる
             foreach (var card in cardViews)
             {
                 var fuel = Bounds((FrameworkElement)card.FindName("FuelPanel"), card);
@@ -531,7 +531,7 @@ internal static class CliUpdateNotificationTests
                 if (speed.Visibility == Visibility.Visible)
                 {
                     var speedBounds = Bounds(speed, card);
-                    Check.True(fuel.Bottom <= speedBounds.Top && fuel.Left == speedBounds.Left && fuel.Width == speedBounds.Width, $"FUELとSPEEDの計器盤がそろっていません: {fuel} / {speedBounds}");
+                    Check.True(fuel.Bottom <= speedBounds.Top && fuel.Left == speedBounds.Left && fuel.Width == speedBounds.Width, $"FUELとPACEの計器盤がそろっていません: {fuel} / {speedBounds}");
                 }
             }
             var recFuel = (FrameworkElement)((Button)recCard).Template.FindName("RecFuelCaption", recCard);

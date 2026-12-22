@@ -375,7 +375,7 @@
                                                            Margin="0,2,0,0"/>
                                                 <!-- 広いパネルでは、残量を文字の代わりにバーで示す -->
                                                 <StackPanel x:Name="RecFuelCaption" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                                                    <Image Source="{StaticResource FuelPumpImage}" Height="7" Margin="0,0,2.5,0" Opacity="0.85" VerticalAlignment="Center"/>
+                                                    <Image Source="{StaticResource FuelPumpImage}" Style="{StaticResource InstrumentCaptionIconStyle}"/>
                                                     <TextBlock Text="FUEL" Style="{StaticResource InstrumentCaptionStyle}"/>
                                                 </StackPanel>
                                                 <ItemsControl x:Name="RecQuotaBars" ItemsSource="{Binding RecommendedQuotas}" Focusable="False"

@@ -63,7 +63,10 @@ public class AiUsageItem : ViewModelBase
     public bool IsDataLoaded
     {
         get => _isDataLoaded;
-        set => SetProperty(ref _isDataLoaded, value);
+        set
+        {
+            if (SetProperty(ref _isDataLoaded, value)) NotifyEmptyFlagsChanged();
+        }
     }
 
     public bool IsWeeklyExhausted
@@ -106,6 +109,7 @@ public class AiUsageItem : ViewModelBase
             IsWeeklyExhausted = false;
             IsFiveHourExhausted = false;
             IsRecoveredGlowActive = false;
+            NotifyEmptyFlagsChanged();
             return;
         }
 
@@ -175,6 +179,7 @@ public class AiUsageItem : ViewModelBase
         }
         HasFiveHourLimit = hasFiveHour;
         IsFiveHourExhausted = fiveHourExhausted;
+        NotifyEmptyFlagsChanged();
     }
 
     public AiServiceType ServiceType
@@ -209,7 +214,10 @@ public class AiUsageItem : ViewModelBase
     public CliInfo CliInfo
     {
         get => _cliInfo;
-        set => SetProperty(ref _cliInfo, value);
+        set
+        {
+            if (SetProperty(ref _cliInfo, value)) NotifyEmptyFlagsChanged();
+        }
     }
 
     public UsageLimitInfo PrimaryLimit
@@ -217,7 +225,11 @@ public class AiUsageItem : ViewModelBase
         get => _primaryLimit;
         set
         {
-            if (SetProperty(ref _primaryLimit, value)) OnPropertyChanged(nameof(CardPrimaryLimit));
+            if (SetProperty(ref _primaryLimit, value))
+            {
+                OnPropertyChanged(nameof(CardPrimaryLimit));
+                NotifyEmptyFlagsChanged();
+            }
         }
     }
 
@@ -226,7 +238,11 @@ public class AiUsageItem : ViewModelBase
         get => _secondaryLimit;
         set
         {
-            if (SetProperty(ref _secondaryLimit, value)) OnPropertyChanged(nameof(CardSecondaryLimit));
+            if (SetProperty(ref _secondaryLimit, value))
+            {
+                OnPropertyChanged(nameof(CardSecondaryLimit));
+                NotifyEmptyFlagsChanged();
+            }
         }
     }
 
@@ -353,7 +369,7 @@ public class AiUsageItem : ViewModelBase
     };
 
     /// <summary>
-    /// スピードメーターを表示する設定か。メーターのないカードも同じ段で高さがそろうよう、全カード共通で切り替える。
+    /// ペースメーターを表示する設定か。メーターのないカードも同じ段で高さがそろうよう、全カード共通で切り替える。
     /// </summary>
     public bool IsSpeedMeterEnabled
     {
@@ -364,7 +380,7 @@ public class AiUsageItem : ViewModelBase
         }
     }
 
-    /// <summary>カードに表示中の枠の速度計。設定でOFFの時や、未契約・未ログインなど残量がない間は null (非表示)</summary>
+    /// <summary>カードに表示中の枠のペースメーター。設定でOFFの時や、未契約・未ログインなど残量がない間は null (非表示)</summary>
     public UsageSpeed? CardSpeed => !IsSpeedMeterEnabled ? null
         : EffectiveCardMode == AntigravityCardMode.External ? _externalSpeed : _mainSpeed;
 
@@ -383,6 +399,24 @@ public class AiUsageItem : ViewModelBase
         _ => "Gemini"
     };
 
+    /// <summary>表示中の主制限（上段または単一枠）が完全に 0% のガス欠（EMPTY）状態か</summary>
+    public bool IsCardPrimaryEmpty =>
+        IsDataLoaded && CliInfo.IsSubscribed && CliInfo.IsLoggedIn && CardPrimaryLimit.IsEmpty;
+
+    /// <summary>表示中の副制限（下段・週次制限）が完全に 0% のガス欠（EMPTY）状態か</summary>
+    public bool IsCardSecondaryEmpty =>
+        IsDataLoaded && CliInfo.IsSubscribed && CliInfo.IsLoggedIn && CardSecondaryLimit?.IsEmpty == true;
+
+    /// <summary>表示中の枠のいずれかが完全に 0% か（給油警告灯の点灯判定用）</summary>
+    public bool IsAnyCardLimitEmpty => IsCardPrimaryEmpty || IsCardSecondaryEmpty;
+
+    private void NotifyEmptyFlagsChanged()
+    {
+        OnPropertyChanged(nameof(IsCardPrimaryEmpty));
+        OnPropertyChanged(nameof(IsCardSecondaryEmpty));
+        OnPropertyChanged(nameof(IsAnyCardLimitEmpty));
+    }
+
     private void NotifyCardLimitsChanged()
     {
         OnPropertyChanged(nameof(EffectiveCardMode));
@@ -392,6 +426,7 @@ public class AiUsageItem : ViewModelBase
         OnPropertyChanged(nameof(CardSpeed));
         OnPropertyChanged(nameof(CardModeLabel));
         OnPropertyChanged(nameof(IsRecommendationBadgeVisible));
+        NotifyEmptyFlagsChanged();
     }
 
     /// <summary>

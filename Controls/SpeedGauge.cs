@@ -7,14 +7,14 @@ using AIUsageChecker.Models;
 namespace AIUsageChecker.Controls;
 
 /// <summary>
-/// 自動車の速度計を模した半円メーター。使っていない間は針が左端 (0) で止まり、値が変わると針が滑らかに動く。
-/// 表示した時は、エンジン始動時のメーターのように針を一度振り切ってから今の速度に合わせる。
+/// 自動車の速度計を模した半円メーター。針は使用ペース、白い▼はリセットまでにちょうど使い切る目安を示す。
+/// 表示した時は、エンジン始動時のメーターのように針を一度振り切ってから今のペースに合わせる。
 /// </summary>
 public class SpeedGauge : FrameworkElement
 {
-    // 目盛りの色分けの境目 (0～100)。UsageSpeedMeter の「ゆるやか / 標準 / 速い」の境目と同じ位置。
-    private static readonly double MediumStart = UsageGaugeScale.ToGauge(UsageGaugeScale.MediumPerHour);
-    private static readonly double FastStart = UsageGaugeScale.ToGauge(UsageGaugeScale.FastPerHour);
+    // 目盛りの色分けの境目 (0～100)。UsageSpeedMeter の「余裕あり / やや速い / 使いすぎ」の境目と同じ位置。
+    private static readonly double Target = UsageGaugeScale.ToGauge(UsageGaugeScale.TargetRatio);
+    private static readonly double FastStart = UsageGaugeScale.ToGauge(UsageGaugeScale.FastRatio);
 
     private const double ArcThickness = 3.0;
     private static readonly Color Green = Color.FromRgb(0x22, 0xC5, 0x5E);
@@ -22,14 +22,16 @@ public class SpeedGauge : FrameworkElement
     private static readonly Color Red = Color.FromRgb(0xEF, 0x44, 0x44);
     private static readonly (double From, double To, Pen Dim, Pen Lit, Pen Glow)[] Zones =
     [
-        Zone(0, MediumStart, Green),
-        Zone(MediumStart, FastStart, Amber),
+        Zone(0, Target, Green),
+        Zone(Target, FastStart, Amber),
         Zone(FastStart, 100, Red)
     ];
     private static readonly Pen BezelPen = FrozenPen(Color.FromRgb(0x4B, 0x5B, 0x55), 0.8);
     private static readonly Pen MajorTickPen = FrozenPen(Color.FromRgb(0xB6, 0xC2, 0xBC), 1.0);
     private static readonly Pen MinorTickPen = FrozenPen(Color.FromRgb(0x5E, 0x6C, 0x66), 0.7);
-    private static readonly Pen TypicalPen = FrozenPen(Color.FromRgb(0xF1, 0xF5, 0xF9), 1.6);
+    // 緑・黄の目盛りや赤い針と紛れないよう白にし、暗い縁取りで浮き立たせる。
+    private static readonly Brush TargetBrush = FrozenBrush(Colors.White);
+    private static readonly Pen TargetOutlinePen = FrozenPen(Color.FromRgb(0x0B, 0x12, 0x10), 1.2);
     private static readonly Pen NeedlePen = NeedleShape(Color.FromRgb(0xFF, 0x5A, 0x3C), 2.0);
     private static readonly Pen NeedleGlowPen = NeedleShape(Color.FromArgb(0x55, 0xFF, 0x5A, 0x3C), 5.0);
     private static readonly Pen RestingNeedlePen = NeedleShape(Color.FromRgb(0xA8, 0x4A, 0x3A), 2.0);
@@ -37,10 +39,6 @@ public class SpeedGauge : FrameworkElement
     public static readonly DependencyProperty SpeedProperty =
         DependencyProperty.Register(nameof(Speed), typeof(double), typeof(SpeedGauge),
             new PropertyMetadata(0.0, (d, e) => ((SpeedGauge)d).MoveNeedle((double)e.NewValue)));
-
-    public static readonly DependencyProperty TypicalSpeedProperty =
-        DependencyProperty.Register(nameof(TypicalSpeed), typeof(double?), typeof(SpeedGauge),
-            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty IsStandbyProperty =
         DependencyProperty.Register(nameof(IsStandby), typeof(bool), typeof(SpeedGauge),
@@ -55,13 +53,6 @@ public class SpeedGauge : FrameworkElement
     {
         get => (double)GetValue(SpeedProperty);
         set => SetValue(SpeedProperty, value);
-    }
-
-    /// <summary>普段の速さを示す目印の位置 (0～100)。null なら表示しない</summary>
-    public double? TypicalSpeed
-    {
-        get => (double?)GetValue(TypicalSpeedProperty);
-        set => SetValue(TypicalSpeedProperty, value);
     }
 
     /// <summary>起動中の画面に覆われている間は true。針を0で待たせ、false になった時に始動の動きを見せる</summary>
@@ -104,7 +95,7 @@ public class SpeedGauge : FrameworkElement
         {
             if (_startUpClock != clock) return;
             _startUpClock = null;
-            // 動いている間に届いた新しい速度へ合わせる。
+            // 動いている間に届いた新しいペースへ合わせる。
             if (Math.Abs((double)GetValue(NeedleProperty) - Speed) > 0.01) MoveNeedle(Speed);
         };
         ApplyAnimationClock(NeedleProperty, clock);
@@ -160,13 +151,27 @@ public class SpeedGauge : FrameworkElement
                 PointAt(center, inner - 1.0, i * 5), PointAt(center, inner - (isMajor ? 4.0 : 2.4), i * 5));
         }
 
-        if (TypicalSpeed is { } typical)
-            dc.DrawLine(TypicalPen, PointAt(center, inner - 0.3, typical), PointAt(center, radius, typical));
-
         bool isMoving = needle > 0.5;
         double tip = arc + ArcThickness / 2.0, root = radius * 0.56;
         if (isMoving) dc.DrawLine(NeedleGlowPen, PointAt(center, root, needle), PointAt(center, tip, needle));
         dc.DrawLine(isMoving ? NeedlePen : RestingNeedlePen, PointAt(center, root, needle), PointAt(center, tip, needle));
+        DrawTargetMarker(dc, center, arc + 0.2, radius + 3.2);
+    }
+
+    /// <summary>目盛りの外側から内向きに、目安の位置を指す三角形を描く。</summary>
+    private static void DrawTargetMarker(DrawingContext dc, Point center, double tipRadius, double baseRadius)
+    {
+        const double halfWidth = 4.6; // 目盛り (0～100) 上での幅の半分
+        var geometry = new StreamGeometry();
+        using (var context = geometry.Open())
+        {
+            context.BeginFigure(PointAt(center, tipRadius, Target), true, true);
+            context.LineTo(PointAt(center, baseRadius, Target - halfWidth), true, true);
+            context.LineTo(PointAt(center, baseRadius, Target + halfWidth), true, true);
+        }
+        geometry.Freeze();
+        dc.DrawGeometry(null, TargetOutlinePen, geometry);
+        dc.DrawGeometry(TargetBrush, null, geometry);
     }
 
     private static void DrawArc(DrawingContext dc, Pen pen, Point center, double radius, double from, double to)

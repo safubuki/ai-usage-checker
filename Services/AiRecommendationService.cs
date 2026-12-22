@@ -564,7 +564,7 @@ public static class AiRecommendationService
         }
         else if (forecast.HasReliableRunway && forecast.RunwayHours < 1.5)
         {
-            // カードの速度計は0%までの時間を示すため、温存ラインまでの時間であることを明記して区別する。
+            // カードのペースメーターは0%までの時間を示すため、温存ラインまでの時間であることを明記して区別する。
             var runwayText = $"{(forecast.StopsAtReserve ? "温存まで" : "あと")}約{FormatRunway(forecast.RunwayHours!.Value)}";
             statusNote = ltDaysLeft.HasValue ? $"{runwayText}・残{FormatDaysShort(ltDaysLeft.Value)}" : runwayText;
         }

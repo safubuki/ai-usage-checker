@@ -37,6 +37,7 @@ public class UsageLimitInfo : ViewModelBase
             {
                 OnPropertyChanged(nameof(RemainingPercentInt));
                 OnPropertyChanged(nameof(DisplayPercentString));
+                OnPropertyChanged(nameof(IsEmpty));
                 UpdateStatusFlags();
             }
         }
@@ -53,11 +54,17 @@ public class UsageLimitInfo : ViewModelBase
             if (SetProperty(ref _customDisplayPercentText, value))
             {
                 OnPropertyChanged(nameof(DisplayPercentString));
+                OnPropertyChanged(nameof(IsEmpty));
             }
         }
     }
 
     public string DisplayPercentString => CustomDisplayPercentText ?? $"{RemainingPercentInt}%";
+
+    /// <summary>
+    /// 取得エラーなどの代替表示("--")ではなく、実際の残量が完全に 0% かどうか。
+    /// </summary>
+    public bool IsEmpty => string.IsNullOrEmpty(CustomDisplayPercentText) && RemainingPercent <= 0.0;
 
     public double UsedAmount
     {
@@ -122,6 +129,7 @@ public class UsageLimitInfo : ViewModelBase
         OnPropertyChanged(nameof(RemainingPercent));
         OnPropertyChanged(nameof(RemainingPercentInt));
         OnPropertyChanged(nameof(DisplayPercentString));
+        OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(ResetTimeText));
         OnPropertyChanged(nameof(Title));
         UpdateStatusFlags();

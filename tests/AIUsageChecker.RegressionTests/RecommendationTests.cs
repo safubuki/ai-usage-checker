@@ -429,13 +429,13 @@ internal static class RecommendationTests
         weightVm.ResetDefaultsCommand.Execute(null);
         Check.Equal(RecommendationPriorityWeight.Strong, weightSettings.PriorityWeight, "初期設定に戻すで効き方が「強め」に戻りません");
 
-        // 6. 設定画面: スピードメーターはおすすめモードと独立して切り替わる。項目のない旧設定では表示する
-        Check.True(System.Text.Json.JsonSerializer.Deserialize<RecommendationSettings>("{\"IsEnabled\":true}")!.ShowSpeedMeter, "旧設定でスピードメーターが非表示になりました");
+        // 6. 設定画面: ペースメーターはおすすめモードと独立して切り替わる。項目のない旧設定では表示する
+        Check.True(System.Text.Json.JsonSerializer.Deserialize<RecommendationSettings>("{\"IsEnabled\":true}")!.ShowSpeedMeter, "旧設定でペースメーターが非表示になりました");
         changed = 0;
         weightVm.ShowSpeedMeter = false;
-        Check.Equal((false, true, 1), (weightSettings.ShowSpeedMeter, weightSettings.IsEnabled, changed), "スピードメーターのOFFが正しく反映されていません");
+        Check.Equal((false, true, 1), (weightSettings.ShowSpeedMeter, weightSettings.IsEnabled, changed), "ペースメーターのOFFが正しく反映されていません");
         weightVm.ResetDefaultsCommand.Execute(null);
-        Check.True(weightSettings.ShowSpeedMeter, "初期設定に戻すでスピードメーターが表示に戻りません");
+        Check.True(weightSettings.ShowSpeedMeter, "初期設定に戻すでペースメーターが表示に戻りません");
 
         return Task.CompletedTask;
     }
@@ -566,14 +566,16 @@ internal static class RecommendationTests
         var summary = AiRecommendationService.EvaluateAndApply(items, settings, BaseNow);
         Check.True(summary.HasRecommendation, "UI検証用のおすすめ結果が生成できません");
 
-        // 速度計: 速い / 停止中 / ゆるやか / 記録なし / 枯渇前に回復 をそろえて、文字が収まることも確認する
-        var paces = new Dictionary<RecommendationTargetKey, UsagePaceProfile>
+        // ペースメーター: 余裕あり / やや速い / 使いすぎ / 未使用 をそろえて、文字が収まることも確認する
+        var paces = new Dictionary<RecommendationTargetKey, UsagePaceProfile>();
+        void SetFiveHour(AiServiceType type, double remaining, double elapsedHours)
         {
-            [RecommendationTargetKey.GPT] = new() { FiveHourPerHour = 120, FiveHourConfidence = 0.8, FiveHourCurrentPerHour = 150 },
-            [RecommendationTargetKey.Claude] = new() { FiveHourPerHour = 32, FiveHourConfidence = 0.8 },
-            [RecommendationTargetKey.Grok] = new() { LongTermPerHour = 2.4, LongTermConfidence = 0.6, LongTermCurrentPerHour = 3.2 },
-            [RecommendationTargetKey.AntigravityGemini] = new() { FiveHourPerHour = 9.5, FiveHourConfidence = 0.6, FiveHourCurrentPerHour = 9.5 },
-        };
+            var limit = items.Single(x => x.ServiceType == type).PrimaryLimit;
+            limit.RemainingPercent = remaining;
+            limit.ResetAt = BaseNow.AddHours(5 - elapsedHours);
+        }
+        SetFiveHour(AiServiceType.Claude, 65, 1.2);
+        SetFiveHour(AiServiceType.GPT, 40, 1);
         foreach (var item in items) UsageSpeedMeter.Apply(item, paces, BaseNow);
 
         // 1. カード一覧の描画検証 (1位シアン枠 + 順位バッジ + コンパクト寸法154x174)
@@ -586,12 +588,13 @@ internal static class RecommendationTests
         {
             panel.Children.Add(new UsageCardView { DataContext = item, Width = 154, Margin = new Thickness(2) });
         }
-        // 計器盤の桁が最も多くなる状態 (週次平均100%/日。中央の150%はGPTのカードで確認) でも文字が収まること
-        var widest = CreateFullSuite(80, 80, 80, 80, 80, 80, 80, 50, 0, 80).Single(x => x.ServiceType == AiServiceType.GPT);
+        // 計器盤の桁が最も多くなる状態 (30分で使い切った200%/hと、週次平均100%/日) でも文字が収まること
+        var widest = CreateFullSuite(80, 80, 80, 80, 80, 80, 80, 0, 0, 80).Single(x => x.ServiceType == AiServiceType.GPT);
         AiRecommendationService.EvaluateAndApply([widest], settings, BaseNow);
+        widest.PrimaryLimit.ResetAt = BaseNow.AddHours(4.5);
         widest.SecondaryLimit!.ResetAt = BaseNow.AddDays(6.5);
         UsageSpeedMeter.Apply(widest, paces, BaseNow);
-        Check.Equal(("0", "100"), (widest.CardSpeed!.RateText, widest.CardSpeed.Sub.Value), "前提: 週次平均が3桁になっていません");
+        Check.Equal(("200", "100"), (widest.CardSpeed!.RateText, widest.CardSpeed.Sub.Value), "前提: ペースと週次平均が3桁になっていません");
         panel.Children.Add(new UsageCardView { DataContext = widest, Width = 154, Margin = new Thickness(2) });
 
         panel.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
@@ -605,7 +608,7 @@ internal static class RecommendationTests
         {
             var item = (AiUsageItem)card.DataContext;
             Check.Equal(154d, card.ActualWidth, $"{item.DisplayName}: 順位バッジ追加でカード幅が変わりました");
-            Check.Equal(174d, card.ActualHeight, $"{item.DisplayName}: 速度計を含むカード高さが174ではありません");
+            Check.Equal(174d, card.ActualHeight, $"{item.DisplayName}: ペースメーターを含むカード高さが174ではありません");
 
             var badge = card.FindName("RecommendationRankBadge") as Border
                 ?? throw new InvalidOperationException($"{item.DisplayName}: 順位バッジが見つかりません");
@@ -614,19 +617,19 @@ internal static class RecommendationTests
 
             var speedMeter = (Border)card.FindName("SpeedMeter");
             Check.Equal(item.CardSpeed == null ? Visibility.Collapsed : Visibility.Visible, speedMeter.Visibility,
-                $"{item.DisplayName}: 速度計の表示状態が一致しません");
+                $"{item.DisplayName}: ペースメーターの表示状態が一致しません");
             foreach (var name in new[] { "SpeedRateText", "SpeedWindowText" })
             {
                 var text = (TextBlock)card.FindName(name);
                 if (speedMeter.Visibility != Visibility.Visible) continue;
                 double shown = text.ActualWidth;
                 text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                Check.True(text.DesiredSize.Width <= shown + 0.5, $"{item.DisplayName}: 速度計の文字が切れています: {text.Text}");
+                Check.True(text.DesiredSize.Width <= shown + 0.5, $"{item.DisplayName}: ペースメーターの文字が切れています: {text.Text}");
             }
             if (item.CardSpeed != null)
             {
                 var rate = new TextRange(((TextBlock)card.FindName("SpeedRateText")).ContentStart, ((TextBlock)card.FindName("SpeedRateText")).ContentEnd).Text;
-                Check.Equal(item.CardSpeed.RateText + "%/h", rate, $"{item.DisplayName}: 中央の数字に%/hが付いていません");
+                Check.Equal(item.CardSpeed.RateText + item.CardSpeed.RateUnit, rate, $"{item.DisplayName}: 中央の数字に単位が付いていません");
             }
 
             // 計器盤の左右の値も、中央のメーターに押されて切れないこと
@@ -696,7 +699,145 @@ internal static class RecommendationTests
         Check.Equal(6, itemsControl.Items.Count, "設定ポップアップの対象AI件数が6件ではありません");
         SaveImage(settingsView, 458, 282, "popup-recommendation-settings.png");
 
+        AssertFuelEmptyDisplay();
+
         Console.WriteLine("成功: おすすめ最適化UI: 案A順位バッジ・1位ハイライト・カード寸法維持・設定ポップアップ表示");
+    }
+
+    private static void AssertFuelEmptyDisplay()
+    {
+        var paces = new Dictionary<RecommendationTargetKey, UsagePaceProfile>();
+
+        // 1. 単一枠 0% (Grok)
+        var grokEmpty = CreateFullSuite(80, 80, 80, 80, 80, 80, 0, 80, 80, 80).Single(x => x.ServiceType == AiServiceType.Grok);
+        // 2. 2段枠: 5時間のみ 0% (Claude)
+        var claudeFiveHourEmpty = CreateFullSuite(80, 80, 80, 80, 0, 70, 80, 80, 80, 80).Single(x => x.ServiceType == AiServiceType.Claude);
+        // 3. 2段枠: 週次のみ 0% (GPT/Codex)
+        var gptWeeklyEmpty = CreateFullSuite(80, 80, 80, 80, 80, 80, 80, 50, 0, 80).Single(x => x.ServiceType == AiServiceType.GPT);
+        // 4. 2段枠: 両方 0% (Antigravity / 外部枠は残ありで切替確認にも使う)
+        var agyBothEmpty = CreateFullSuite(0, 0, 80, 85, 80, 80, 80, 80, 80, 80).Single(x => x.ServiceType == AiServiceType.Gemini);
+        // 5. 未契約 0% (Copilot Free) → 使い切ったわけではないので EMPTY にしない
+        var copilotUnsubscribed = CreateFullSuite(80, 80, 80, 80, 80, 80, 80, 80, 80, 0).Single(x => x.ServiceType == AiServiceType.Copilot);
+        copilotUnsubscribed.SubTitle = "GitHub / Copilot Free";
+        copilotUnsubscribed.CliInfo.IsSubscribed = false;
+        copilotUnsubscribed.UpdateStatusAndCheckRecovery();
+        // 6. 取得エラー "--" (Grok) → EMPTY にしない
+        var grokError = CreateFullSuite(80, 80, 80, 80, 80, 80, 0, 80, 80, 80).Single(x => x.ServiceType == AiServiceType.Grok);
+        grokError.PrimaryLimit.CustomDisplayPercentText = "--";
+        grokError.PrimaryLimit.ResetTimeText = "再試行待ち";
+        grokError.CliInfo.HasUsageError = true;
+        grokError.UpdateStatusAndCheckRecovery();
+
+        AiUsageItem[] emptyCases = [grokEmpty, claudeFiveHourEmpty, gptWeeklyEmpty, agyBothEmpty, copilotUnsubscribed, grokError];
+        foreach (var item in emptyCases) UsageSpeedMeter.Apply(item, paces, BaseNow);
+
+        var panel = new WrapPanel
+        {
+            Width = 474,
+            Background = new SolidColorBrush(Color.FromRgb(22, 27, 25))
+        };
+        var cards = emptyCases.Select(item => new UsageCardView { DataContext = item, Width = 154, Margin = new Thickness(2) }).ToArray();
+        foreach (var card in cards) panel.Children.Add(card);
+
+        void LayoutPanel()
+        {
+            panel.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
+            panel.Measure(new Size(474, 360));
+            panel.Arrange(new Rect(0, 0, 474, 360));
+            panel.UpdateLayout();
+            panel.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+            panel.UpdateLayout();
+        }
+        LayoutPanel();
+
+        var emptyIcon = Application.Current.Resources["FuelPumpEmptyImage"];
+        var normalIcon = Application.Current.Resources["FuelPumpImage"];
+        var emptyRed = Color.FromRgb(0xF8, 0x71, 0x71);
+
+        void AssertFuelWarning(UsageCardView card, bool expectedWarning, string label)
+        {
+            var fuelIcon = (Image)card.FindName("FuelCaptionIcon");
+            var fuelText = (TextBlock)card.FindName("FuelCaptionText");
+            Check.Equal(expectedWarning ? emptyIcon : normalIcon, fuelIcon.Source, $"{label}: 給油機アイコンの警告色が期待と一致しません");
+            var fg = ((SolidColorBrush)fuelText.Foreground).Color;
+            Check.Equal(expectedWarning, fg == emptyRed, $"{label}: FUEL見出しの警告色が期待と一致しません");
+            Check.Equal(expectedWarning, fuelIcon.Effect != null, $"{label}: 給油機アイコンの光彩が期待と一致しません");
+        }
+
+        // 寸法検証 (全カード 154x174 を維持)
+        foreach (var card in cards)
+        {
+            var item = (AiUsageItem)card.DataContext;
+            Check.Equal(154d, card.ActualWidth, $"{item.DisplayName}: EMPTY表示でカード幅が変わりました");
+            Check.Equal(174d, card.ActualHeight, $"{item.DisplayName}: EMPTY表示でカード高さが変わりました");
+        }
+
+        // 1. 単一枠 0% (Grok): 大きい丸の中央に EMPTY、はみ出しなし、FUEL警告点灯
+        var grokText = (TextBlock)cards[0].FindName("SingleLimitPercentText");
+        Check.Equal("EMPTY", grokText.Text, "単一枠0%の丸の中央がEMPTYになっていません");
+        Check.Equal(emptyRed, ((SolidColorBrush)grokText.Foreground).Color, "単一枠EMPTYの文字色が警告色ではありません");
+        var grokTextBounds = grokText.TransformToAncestor(cards[0]).TransformBounds(new Rect(0, 0, grokText.ActualWidth, grokText.ActualHeight));
+        Check.True(grokTextBounds.Width <= 35.0, $"単一枠EMPTYが丸の内径からはみ出しています: {grokTextBounds.Width:F1}px");
+        AssertFuelWarning(cards[0], expectedWarning: true, "Grok 0%");
+
+        // 2. 5時間のみ 0% (Claude): 上段 EMPTY + 小丸内 E、下段 70% + E非表示、FUEL警告点灯
+        Check.Equal("EMPTY", ((TextBlock)cards[1].FindName("PrimaryLimitPercentText")).Text, "5時間枠0%がEMPTYになっていません");
+        Check.Equal(Visibility.Visible, ((TextBlock)cards[1].FindName("PrimaryEmptyBadgeText")).Visibility, "5時間枠0%の小丸内にEが出ていません");
+        Check.Equal("70%", ((TextBlock)cards[1].FindName("SecondaryLimitPercentText")).Text, "残量ありの週次枠が%表示のままになっていません");
+        Check.Equal(Visibility.Collapsed, ((TextBlock)cards[1].FindName("SecondaryEmptyBadgeText")).Visibility, "残量ありの週次枠の小丸内にEが出ています");
+        AssertFuelWarning(cards[1], expectedWarning: true, "Claude 5h 0%");
+
+        // 3. 週次のみ 0% (GPT/Codex): 上段 50% + E非表示、下段 EMPTY + 小丸内 E、FUEL警告点灯
+        Check.Equal("50%", ((TextBlock)cards[2].FindName("PrimaryLimitPercentText")).Text, "残量ありの5時間枠が%表示のままになっていません");
+        Check.Equal(Visibility.Collapsed, ((TextBlock)cards[2].FindName("PrimaryEmptyBadgeText")).Visibility, "残量ありの5時間枠の小丸内にEが出ています");
+        Check.Equal("EMPTY", ((TextBlock)cards[2].FindName("SecondaryLimitPercentText")).Text, "週次枠0%がEMPTYになっていません");
+        Check.Equal(Visibility.Visible, ((TextBlock)cards[2].FindName("SecondaryEmptyBadgeText")).Visibility, "週次枠0%の小丸内にEが出ていません");
+        AssertFuelWarning(cards[2], expectedWarning: true, "GPT 週次 0%");
+
+        // 4. 両方 0% (Antigravity): 上下とも EMPTY + E、FUEL警告点灯
+        Check.Equal("EMPTY", ((TextBlock)cards[3].FindName("PrimaryLimitPercentText")).Text, "Antigravity 5h 0%がEMPTYになっていません");
+        Check.Equal(Visibility.Visible, ((TextBlock)cards[3].FindName("PrimaryEmptyBadgeText")).Visibility, "Antigravity 5h 0%の小丸内にEが出ていません");
+        Check.Equal("EMPTY", ((TextBlock)cards[3].FindName("SecondaryLimitPercentText")).Text, "Antigravity 週次 0%がEMPTYになっていません");
+        Check.Equal(Visibility.Visible, ((TextBlock)cards[3].FindName("SecondaryEmptyBadgeText")).Visibility, "Antigravity 週次 0%の小丸内にEが出ていません");
+        AssertFuelWarning(cards[3], expectedWarning: true, "Antigravity 両方 0%");
+
+        // 5. 未契約 0% (Copilot Free): EMPTY にしない・給油警告灯も点灯しない
+        Check.Equal("0%", ((TextBlock)cards[4].FindName("SingleLimitPercentText")).Text, "未契約の0%がEMPTYになってしまいました");
+        AssertFuelWarning(cards[4], expectedWarning: false, "Copilot 未契約 0%");
+
+        // 6. 取得エラー "--" (Grok): EMPTY にしない・給油警告灯も点灯しない
+        Check.Equal("--", ((TextBlock)cards[5].FindName("SingleLimitPercentText")).Text, "取得エラー(--)がEMPTYになってしまいました");
+        AssertFuelWarning(cards[5], expectedWarning: false, "Grok 取得エラー");
+
+        // 視覚確認用の画像を保存 (Antigravity の切替テスト前に 6 パターン一覧を出力)
+        SaveImage(panel, 474, 360, "cards-fuel-empty.png");
+
+        // 7. Antigravity を残量ありの外部枠へ切り替えると EMPTY・E・給油警告灯が解除され、戻すと再点灯する
+        agyBothEmpty.CycleCardMode();
+        LayoutPanel();
+        Check.Equal("80%", ((TextBlock)cards[3].FindName("PrimaryLimitPercentText")).Text, "外部枠(残あり)へ切替後も5hがEMPTYのままです");
+        Check.Equal(Visibility.Collapsed, ((TextBlock)cards[3].FindName("PrimaryEmptyBadgeText")).Visibility, "外部枠(残あり)へ切替後も小丸にEが残っています");
+        Check.Equal("85%", ((TextBlock)cards[3].FindName("SecondaryLimitPercentText")).Text, "外部枠(残あり)へ切替後も週次がEMPTYのままです");
+        Check.Equal(Visibility.Collapsed, ((TextBlock)cards[3].FindName("SecondaryEmptyBadgeText")).Visibility, "外部枠(残あり)へ切替後も週次の小丸にEが残っています");
+        AssertFuelWarning(cards[3], expectedWarning: false, "Antigravity 外部枠(残あり)");
+
+        agyBothEmpty.CycleCardMode();
+        LayoutPanel();
+        Check.Equal("EMPTY", ((TextBlock)cards[3].FindName("PrimaryLimitPercentText")).Text, "Gemini枠(0%)へ戻した後にEMPTYが復帰していません");
+        AssertFuelWarning(cards[3], expectedWarning: true, "Antigravity Gemini枠(0%)再表示");
+
+        // 8. ペースメーターOFFのコンパクトカード (154x122) でも EMPTY が崩れず表示される
+        var compactGrok = CreateFullSuite(80, 80, 80, 80, 80, 80, 0, 80, 80, 80).Single(x => x.ServiceType == AiServiceType.Grok);
+        compactGrok.IsSpeedMeterEnabled = false;
+        var compactCard = new UsageCardView { DataContext = compactGrok, Width = 154 };
+        compactCard.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
+        compactCard.Measure(new Size(154, 122));
+        compactCard.Arrange(new Rect(0, 0, 154, 122));
+        compactCard.UpdateLayout();
+        Check.Equal(122d, compactCard.ActualHeight, "ペースメーターOFF時のEMPTYカード高さが122ではありません");
+        Check.Equal("EMPTY", ((TextBlock)compactCard.FindName("SingleLimitPercentText")).Text, "ペースメーターOFF時にEMPTYが表示されていません");
+
+        Console.WriteLine("成功: 燃料0%(EMPTY)表示: 単一枠EMPTY・2段枠EMPTY+小丸E・給油警告灯・未契約/エラー除外・枠切替");
     }
 
     /// <summary>

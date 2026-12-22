@@ -34,6 +34,8 @@
         </Style>
         <SolidColorBrush x:Key="InstrumentPanelBackground" Color="#0CFFFFFF"/>
         <SolidColorBrush x:Key="InstrumentPanelBorder" Color="#16FFFFFF"/>
+        <SolidColorBrush x:Key="FuelEmptyBrush" Color="#F87171"/>
+        <SolidColorBrush x:Key="FuelEmptyTrackBrush" Color="#78EF4444"/>
     </UserControl.Resources>
 
     <Grid Cursor="Hand">
@@ -179,7 +181,7 @@
                     </Border>
                 </Grid>
 
-                <!-- 中央部: 利用制限表示。スピードメーターの表示中は、残量 (FUEL) と速度 (SPEED) が対になるよう計器盤にする -->
+                <!-- 中央部: 利用制限表示。ペースメーターの表示中は、残量 (FUEL) とペース (PACE) が対になるよう計器盤にする -->
                 <Border x:Name="FuelPanel" Grid.Row="1" CornerRadius="7">
                     <Border.Style>
                         <Style TargetType="Border">
@@ -200,10 +202,77 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
+                        <!-- 燃料残量見出し: 表示中の枠が完全に0%のとき、車の給油警告灯のように赤く点灯する
+                             (小さな文字の滲みを防ぐため、光彩はアイコン側のみに掛け、FUEL文字はシャープな警告色で表示する) -->
                         <StackPanel x:Name="FuelCaption" Orientation="Horizontal" Margin="3,1,0,-1"
                                     Visibility="{Binding IsSpeedMeterEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <Image Source="{StaticResource FuelPumpImage}" Height="7" Margin="0,0,2.5,0" Opacity="0.85" VerticalAlignment="Center"/>
-                            <TextBlock Text="FUEL" Style="{StaticResource InstrumentCaptionStyle}"/>
+                            <Image x:Name="FuelCaptionIcon">
+                                <Image.Style>
+                                    <Style TargetType="Image" BasedOn="{StaticResource InstrumentCaptionIconStyle}">
+                                        <Setter Property="Source" Value="{StaticResource FuelPumpImage}"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                    <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                    <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                    <Condition Binding="{Binding CardPrimaryLimit.IsEmpty}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Source" Value="{StaticResource FuelPumpEmptyImage}"/>
+                                                <Setter Property="Opacity" Value="1.0"/>
+                                                <Setter Property="Effect">
+                                                    <Setter.Value>
+                                                        <DropShadowEffect Color="#EF4444" BlurRadius="4" ShadowDepth="0" Opacity="0.75"/>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </MultiDataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                    <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                    <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                    <Condition Binding="{Binding CardSecondaryLimit.IsEmpty, FallbackValue=False}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Source" Value="{StaticResource FuelPumpEmptyImage}"/>
+                                                <Setter Property="Opacity" Value="1.0"/>
+                                                <Setter Property="Effect">
+                                                    <Setter.Value>
+                                                        <DropShadowEffect Color="#EF4444" BlurRadius="4" ShadowDepth="0" Opacity="0.75"/>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Image.Style>
+                            </Image>
+                            <TextBlock x:Name="FuelCaptionText" Text="FUEL">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource InstrumentCaptionStyle}">
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                    <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                    <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                    <Condition Binding="{Binding CardPrimaryLimit.IsEmpty}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Foreground" Value="{StaticResource FuelEmptyBrush}"/>
+                                                <Setter Property="Opacity" Value="1.0"/>
+                                            </MultiDataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                    <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                    <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                    <Condition Binding="{Binding CardSecondaryLimit.IsEmpty, FallbackValue=False}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Foreground" Value="{StaticResource FuelEmptyBrush}"/>
+                                                <Setter Property="Opacity" Value="1.0"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </StackPanel>
                         <Grid Grid.Row="1" VerticalAlignment="Center">
                             <!-- パターンA: 2重制限表示 (5時間制限 ＋ 週次制限の両方がある場合)
@@ -221,15 +290,79 @@
                                         <TextBlock Text="{Binding CardPrimaryLimit.Title}" FontSize="10" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Text="{Binding CardPrimaryLimit.ResetTimeText}" FontSize="9" FontWeight="Medium" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding CardPrimaryLimit.DisplayPercentString}"
-                                               FontSize="11" FontWeight="Bold" Foreground="#F3F4F6"
-                                               VerticalAlignment="Center" Margin="2,0,4,0"/>
+                                    <TextBlock x:Name="PrimaryLimitPercentText" Grid.Column="1"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center" Margin="2,0,4,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="{Binding CardPrimaryLimit.DisplayPercentString}"/>
+                                                <Setter Property="FontSize" Value="11"/>
+                                                <Setter Property="Foreground" Value="#F3F4F6"/>
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                            <Condition Binding="{Binding CardPrimaryLimit.IsEmpty}" Value="True"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Text" Value="EMPTY"/>
+                                                        <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI"/>
+                                                        <Setter Property="FontSize" Value="9.5"/>
+                                                        <Setter Property="Foreground" Value="{StaticResource FuelEmptyBrush}"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <Grid Grid.Column="2" Width="22" Height="22" VerticalAlignment="Center">
-                                        <controls:CircularProgressBar
+                                        <controls:CircularProgressBar x:Name="PrimaryLimitRing"
                                             Percentage="{Binding CardPrimaryLimit.RemainingPercent}"
                                             ProgressBrush="{Binding CardPrimaryLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
-                                            StrokeThickness="2.5"/>
+                                            StrokeThickness="2.5">
+                                            <controls:CircularProgressBar.Style>
+                                                <Style TargetType="controls:CircularProgressBar">
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                                <Condition Binding="{Binding CardPrimaryLimit.IsEmpty}" Value="True"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="TrackBrush" Value="{StaticResource FuelEmptyTrackBrush}"/>
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </controls:CircularProgressBar.Style>
+                                        </controls:CircularProgressBar>
+                                        <TextBlock x:Name="PrimaryEmptyBadgeText"
+                                                   Text="E"
+                                                   FontFamily="Bahnschrift, Segoe UI"
+                                                   FontSize="10.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="{StaticResource FuelEmptyBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0.5,0,0"
+                                                   IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                                <Condition Binding="{Binding CardPrimaryLimit.IsEmpty}" Value="True"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </Grid>
                                 </Grid>
 
@@ -258,15 +391,79 @@
                                         <TextBlock Text="{Binding CardSecondaryLimit.Title}" FontSize="10" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Text="{Binding CardSecondaryLimit.ResetTimeText}" FontSize="9" FontWeight="Medium" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding CardSecondaryLimit.DisplayPercentString}"
-                                               FontSize="11" FontWeight="Bold" Foreground="#F3F4F6"
-                                               VerticalAlignment="Center" Margin="2,0,4,0"/>
+                                    <TextBlock x:Name="SecondaryLimitPercentText" Grid.Column="1"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center" Margin="2,0,4,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="{Binding CardSecondaryLimit.DisplayPercentString}"/>
+                                                <Setter Property="FontSize" Value="11"/>
+                                                <Setter Property="Foreground" Value="#F3F4F6"/>
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                            <Condition Binding="{Binding CardSecondaryLimit.IsEmpty, FallbackValue=False}" Value="True"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Text" Value="EMPTY"/>
+                                                        <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI"/>
+                                                        <Setter Property="FontSize" Value="9.5"/>
+                                                        <Setter Property="Foreground" Value="{StaticResource FuelEmptyBrush}"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <Grid Grid.Column="2" Width="22" Height="22" VerticalAlignment="Center">
-                                        <controls:CircularProgressBar
+                                        <controls:CircularProgressBar x:Name="SecondaryLimitRing"
                                             Percentage="{Binding CardSecondaryLimit.RemainingPercent}"
                                             ProgressBrush="{Binding CardSecondaryLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
-                                            StrokeThickness="2.5"/>
+                                            StrokeThickness="2.5">
+                                            <controls:CircularProgressBar.Style>
+                                                <Style TargetType="controls:CircularProgressBar">
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                                <Condition Binding="{Binding CardSecondaryLimit.IsEmpty, FallbackValue=False}" Value="True"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="TrackBrush" Value="{StaticResource FuelEmptyTrackBrush}"/>
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </controls:CircularProgressBar.Style>
+                                        </controls:CircularProgressBar>
+                                        <TextBlock x:Name="SecondaryEmptyBadgeText"
+                                                   Text="E"
+                                                   FontFamily="Bahnschrift, Segoe UI"
+                                                   FontSize="10.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="{StaticResource FuelEmptyBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0.5,0,0"
+                                                   IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                                <Condition Binding="{Binding CardSecondaryLimit.IsEmpty, FallbackValue=False}" Value="True"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </Grid>
                                 </Grid>
                             </StackPanel>
@@ -286,26 +483,67 @@
                                     <TextBlock Text="{Binding SubTitle}" FontSize="8.5" Foreground="#6B7280" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
 
-                                <!-- 右側: 円形プログレスリングとパーセンテージ -->
+                                <!-- 右側: 円形プログレスリングとパーセンテージ (0%時は中央にEMPTYを表示) -->
                                 <Grid Grid.Column="1" Width="44" Height="44" Margin="4,0,0,0">
-                                    <controls:CircularProgressBar
+                                    <controls:CircularProgressBar x:Name="SingleLimitRing"
                                         Percentage="{Binding CardPrimaryLimit.RemainingPercent}"
                                         ProgressBrush="{Binding CardPrimaryLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
-                                        StrokeThickness="3.5"/>
-                                    <TextBlock Text="{Binding CardPrimaryLimit.DisplayPercentString}"
-                                               FontSize="11"
-                                               FontWeight="Bold"
-                                               Foreground="#E5E7EB"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Center"/>
+                                        StrokeThickness="3.5">
+                                        <controls:CircularProgressBar.Style>
+                                            <Style TargetType="controls:CircularProgressBar">
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                            <Condition Binding="{Binding CardPrimaryLimit.IsEmpty}" Value="True"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="TrackBrush" Value="{StaticResource FuelEmptyTrackBrush}"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </controls:CircularProgressBar.Style>
+                                    </controls:CircularProgressBar>
+                                    <Viewbox StretchDirection="DownOnly" MaxWidth="34"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"
+                                             IsHitTestVisible="False">
+                                        <TextBlock x:Name="SingleLimitPercentText"
+                                                   FontWeight="Bold"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="{Binding CardPrimaryLimit.DisplayPercentString}"/>
+                                                    <Setter Property="FontSize" Value="11"/>
+                                                    <Setter Property="Foreground" Value="#E5E7EB"/>
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                                <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                                <Condition Binding="{Binding CardPrimaryLimit.IsEmpty}" Value="True"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Text" Value="EMPTY"/>
+                                                            <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI"/>
+                                                            <Setter Property="FontSize" Value="9.5"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource FuelEmptyBrush}"/>
+                                                            <Setter Property="Margin" Value="0,0.5,0,0"/>
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Viewbox>
                                 </Grid>
                             </Grid>
                         </Grid>
                     </Grid>
                 </Border>
 
-                <!-- 計器盤 (車のインパネ風): 中央の針と数字が今の消費速度で、どの枠の速度かを下に明記する。
-                     左は週次・月次枠を1日平均で何%使っているか、右は残り時間や回復までの時間。
+                <!-- 計器盤 (車のインパネ風): 中央の針と数字が今回の枠の平均ペースで、どの枠かを下に明記する。
+                     左は週次枠の1日平均 (週次・月次枠だけのAIは1日の目安)、右は同じペースで使える残り時間。
                      背景は半透明にし、おすすめ・枯渇などで変わるカードの色になじませる -->
                 <Border x:Name="SpeedMeter" Grid.Row="2" Margin="-3,2,-3,0" Padding="2,2,2,2"
                         CornerRadius="7" Background="{StaticResource InstrumentPanelBackground}" BorderBrush="{StaticResource InstrumentPanelBorder}" BorderThickness="1"
@@ -337,9 +575,12 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
-                        <!-- 残量ではなく速度の表示であることを示す見出し -->
-                        <TextBlock x:Name="SpeedCaption" Grid.ColumnSpan="3" Text="SPEED" Style="{StaticResource InstrumentCaptionStyle}"
-                                   HorizontalAlignment="Left" VerticalAlignment="Top" Margin="3,0,0,0"/>
+                        <!-- 残量ではなくペースの表示であることを示す見出し -->
+                        <StackPanel x:Name="SpeedCaption" Grid.ColumnSpan="3" Orientation="Horizontal"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top" Margin="3,0,0,0">
+                            <Image Source="{StaticResource SpeedometerImage}" Style="{StaticResource InstrumentCaptionIconStyle}"/>
+                            <TextBlock Text="PACE" Style="{StaticResource InstrumentCaptionStyle}"/>
+                        </StackPanel>
 
                         <ContentPresenter x:Name="SpeedSub" Margin="0,5,0,0" Content="{Binding CardSpeed.Sub}" ContentTemplate="{StaticResource ReadoutTemplate}"
                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -348,8 +589,7 @@
                             <Grid>
                                 <controls:SpeedGauge x:Name="SpeedGauge" Width="64" Height="33"
                                                      IsStandby="{Binding DataContext.IsStartupLoading, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=False}"
-                                                     Speed="{Binding CardSpeed.GaugeValue, Mode=OneWay}"
-                                                     TypicalSpeed="{Binding CardSpeed.TypicalGaugeValue, Mode=OneWay}"/>
+                                                     Speed="{Binding CardSpeed.GaugeValue, Mode=OneWay}"/>
                                 <!-- 「120%/h」のように桁が多くても、針と重ならない幅に縮める -->
                                 <Viewbox StretchDirection="DownOnly" MaxWidth="33" Margin="0,0,0,-2" IsHitTestVisible="False"
                                          HorizontalAlignment="Center" VerticalAlignment="Bottom">
@@ -358,12 +598,12 @@
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="#A9B7B1"/>
                                                 <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding CardSpeed.IsInUse}" Value="True">
+                                                    <DataTrigger Binding="{Binding CardSpeed.HasUsage}" Value="True">
                                                         <Setter Property="Foreground" Value="#FFFFFF"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </TextBlock.Style><Run Text="{Binding CardSpeed.RateText, Mode=OneWay}"/><Run Text="%/h" FontSize="8.5"/></TextBlock>
+                                        </TextBlock.Style><Run Text="{Binding CardSpeed.RateText, Mode=OneWay}"/><Run Text="{Binding CardSpeed.RateUnit, Mode=OneWay}" FontSize="8.5"/></TextBlock>
                                 </Viewbox>
                             </Grid>
                             <TextBlock x:Name="SpeedWindowText" Text="{Binding CardSpeed.WindowLabel}"

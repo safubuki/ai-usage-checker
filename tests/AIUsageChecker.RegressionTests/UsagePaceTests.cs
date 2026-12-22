@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using AIUsageChecker.Controls;
 using AIUsageChecker.Models;
 using AIUsageChecker.Services;
+using AIUsageChecker.ViewModels;
 
 namespace AIUsageChecker.RegressionTests;
 
@@ -27,15 +28,19 @@ internal static class UsagePaceTests
         yield return new("おすすめ最適化: 5時間枠の上限で使い切れない週次枠は早めに消化へ回す", BurnsUnusableWeeklyEarly);
         yield return new("おすすめ最適化: 僅差では直前の1位を維持し、優先度の差は覆さない", KeepsPreviousTopOnNearTie);
         yield return new("おすすめ最適化: 履歴がなければ従来の点数と一致", NoHistoryKeepsScores);
-        yield return new("速度計: 使い始めから今の速度を示し、使い終わると0へ戻る", SpeedFollowsCurrentUse);
-        yield return new("速度計: 今の速度・普段の速さで使える時間・先に尽きる枠を表示", SpeedMeterShowsRateAndRunway);
-        yield return new("速度計: 記録なしは0を示し、枯渇・未契約・記録不足を区別", SpeedMeterHandlesMissingData);
-        yield return new("速度計: 週次・月次枠は1日平均で示し、使い始めや日時不明でも誤解させない", SpeedMeterShowsDailyAverage);
-        yield return new("速度計: 表示した時に針が一度振り切ってから、今の速度で止まる", GaugeSweepsOnStartUp);
-        yield return new("速度計: Antigravityは表示中の枠に合わせて切り替わる", SpeedMeterFollowsCardMode);
+        yield return new("ペースメーター: 枠が始まってからの平均で示し、使わなければ時間とともに下がる", PaceAveragesOverWindow);
+        yield return new("ペースメーター: 同じペースで使える残り時間と、先に尽きる枠を表示", PaceMeterShowsRunway);
+        yield return new("ペースメーター: 記録がなくても全AIで同じ形に示し、枯渇・日時不明・未契約を区別", PaceMeterHandlesMissingData);
+        yield return new("ペースメーター: 週次・月次枠は1日単位で示し、使い始めや日時不明でも誤解させない", SpeedMeterShowsDailyAverage);
+        yield return new("ペースメーター: 表示した時に針が一度振り切ってから、今のペースで止まる", GaugeSweepsOnStartUp);
+        yield return new("ペースメーター: Antigravityは表示中の枠に合わせて切り替わる", SpeedMeterFollowsCardMode);
         yield return new("自動更新: 使用中は3分、通常は5分、動きのないAntigravityと未契約は15分間隔", PlannerIntervals);
         yield return new("自動更新: 取得に失敗したら、しばらく間隔を短くしない", PlannerBacksOffAfterError);
         yield return new("自動更新: リセット時刻を過ぎたら間隔を待たず1回だけ取得", PlannerReset);
+        yield return new("動き始めの知らせ: 取得を1回だけ早め、今までの上限より細かくは取得しない", PlannerFetchesOnceOnStart);
+        yield return new("動き始めの知らせ: 同時に届いても、不正な内容や途中で切れた接続があっても受け取る", ReceivesStartSignals);
+        yield return new("動き始めの知らせ: ほかのフックと設定を残して足し、元どおりに取り除く", HooksKeepOtherSettings);
+        yield return new("動き始めの知らせ: 壊れた設定や未導入のツールには書き込まない", HooksSkipBrokenSettings);
         yield return new("CLI確認: npmレジストリの応答から最新版を読み、不正な応答は無視", ParsesDistTags);
     }
 
@@ -295,104 +300,92 @@ internal static class UsagePaceTests
         return item.CardSpeed;
     }
 
-    private static Task SpeedFollowsCurrentUse()
+    private static Task PaceAveragesOverWindow()
     {
-        using var temp = new TemporaryDirectory();
-        var history = new UsageHistoryService(temp.FilePath("history.json"));
-        var at = Now;
-        double? Add(RecommendationTargetKey key, double value, int minutes)
-        {
-            at = at.AddMinutes(minutes);
-            bool isWeeklyOnly = key == RecommendationTargetKey.Grok;
-            history.Record(key, new UsageSample(at, at, isWeeklyOnly ? null : value, isWeeklyOnly ? value : 80, Now.AddHours(4), Now.AddDays(4)));
-            var pace = Profile(history, key, at);
-            return isWeeklyOnly ? pace.LongTermCurrentPerHour : pace.FiveHourCurrentPerHour;
-        }
+        UsageSpeed At(double remaining, double elapsedHours) =>
+            Speed(Item(AiServiceType.GPT, remaining, 80, hoursLeft: 5 - elapsedHours), RecommendationTargetKey.GPT, null)!;
 
-        Check.Equal(null, Add(RecommendationTargetKey.GPT, 100, 0), "使う前から速度が出ています");
-        Check.Equal(null, Add(RecommendationTargetKey.GPT, 100, 5), "使っていないのに速度が出ています");
-        Near(60, Add(RecommendationTargetKey.GPT, 95, 5), 0.1, "使い始めの5分で速度が出ません");
-        Near(60, Add(RecommendationTargetKey.GPT, 90, 5), 0.1, "一定の速さで使っているのに速度が変わりました");
-        Near(120, Add(RecommendationTargetKey.GPT, 70, 5), 0.1, "直近15分の速さになっていません");
-        // 使い終わると15分かけて0へ戻り、それ以上は前の速度を残さない
-        double? first = Add(RecommendationTargetKey.GPT, 70, 5), second = Add(RecommendationTargetKey.GPT, 70, 5);
-        Check.True(first < 120 && second < first && second > 0, $"使い終わった後に速度が下がっていません: {first} → {second}");
-        Check.Equal(null, Add(RecommendationTargetKey.GPT, 70, 5), "使い終わって15分たっても速度が0に戻りません");
+        // 30分で20%使うと40%/h。そのまま使わなければ、1時間で20%/h、2時間で10%/hへ下がる
+        Check.Equal(("40", "%/h", "5時間枠"), (At(80, 0.5).RateText, At(80, 0.5).RateUnit, At(80, 0.5).WindowLabel), "30分で20%使った時のペースが正しくありません");
+        Check.Equal(("20", "10"), (At(80, 1).RateText, At(80, 2).RateText), "使わない間に、時間とともにペースが下がっていません");
+        Check.True(At(80, 4.9).GaugeValue > 0, "使った後に、枠の途中で0へ戻っています");
+        Check.Equal("13", At(60, 3).RateText, "3時間で40%使った時のペースが正しくありません");
 
-        // 取得が止まっている間は、前の速度を「今」として出し続けない
-        Add(RecommendationTargetKey.Claude, 100, 0);
-        Check.True(Add(RecommendationTargetKey.Claude, 90, 5) > 0, "前提: 使用中の速度が出ていません");
-        Check.Equal(null, Profile(history, RecommendationTargetKey.Claude, at.AddMinutes(40)).FiveHourCurrentPerHour, "取得が止まっているのに速度が残っています");
+        // 目安 (20%/h) の位置で色が変わり、1時間で60%使えば赤の範囲に入る
+        double target = UsageGaugeScale.ToGauge(UsageGaugeScale.TargetRatio), fast = UsageGaugeScale.ToGauge(UsageGaugeScale.FastRatio);
+        Near(target, At(80, 1).GaugeValue, 0.01, "20%/hが目安の位置と一致しません");
+        Check.True(At(80, 2).GaugeValue < target && At(70, 1).GaugeValue > target && At(70, 1).GaugeValue < fast && At(40, 1).GaugeValue > fast,
+            "ペースと色の範囲が対応していません");
+        Check.True(At(80, 1).ToolTip.Contains("余裕あり") && At(70, 1).ToolTip.Contains("やや速い") && At(40, 1).ToolTip.Contains("使いすぎ"), "ペースの説明が正しくありません");
+        Check.Equal(100d, UsageGaugeScale.ToGauge(30), "メーターの上限を超えています");
 
-        // 週次枠は20分に1%しか減らなくても、使っている間に0へ戻らない
-        Add(RecommendationTargetKey.Grok, 60, 0);
-        for (int i = 1; i <= 12; i++)
-        {
-            double? speed = Add(RecommendationTargetKey.Grok, 60 - i / 4, 5);
-            if (i >= 4) Check.True(speed is >= 1.5 and <= 6, $"週次枠の速度が安定していません: {i * 5}分で{speed}");
-        }
+        // 枠が始まった直後の数%を、極端なペースと見せない
+        Check.Equal("4.0", At(98, 0.05).RateText, "使い始めのペースが過大です");
+        // リセット時刻を過ぎて次の取得を待つ間も、急に跳ね上がらない
+        Check.Equal(("16", "余裕"), (At(20, 5.02).RateText, At(20, 5.02).Range.Value), "リセット直後の表示が正しくありません");
         return Task.CompletedTask;
     }
 
-    private static Task SpeedMeterShowsRateAndRunway()
+    private static Task PaceMeterShowsRunway()
     {
-        // 残り50%を普段60%/時で使う → 50分。温存ラインではなく0%までの時間を示す
+        // 1時間で50%使った → 同じペースならあと1時間。記録の有無や普段の速さには左右されない
         var gpt = Item(AiServiceType.GPT, 50, 80, hoursLeft: 4);
-        var fast = Speed(gpt, RecommendationTargetKey.GPT, Pace(60, ratio: 0.15) with { FiveHourCurrentPerHour = 80 })!;
-        Check.Equal(("80", "5時間枠", new SpeedReadout("週次平均", "6.7", "%/日"), new SpeedReadout("残り", "50", "分"), 60d, true),
-            (fast.RateText, fast.WindowLabel, fast.Sub, fast.Range, fast.TypicalPerHour, fast.IsInUse), "使用中の表示が正しくありません");
-        Check.True(fast.ToolTip.Contains("約80%減る速さ（速い）") && fast.ToolTip.Contains("約15分で0に戻ります") && fast.ToolTip.Contains("1日平均6.7%使用。残り4.0日で使い切るなら1日約20%") && fast.ToolTip.Contains("約50分で5時間枠がなくなる"),
-            $"詳細が正しくありません: {fast.ToolTip}");
-        Check.True(fast.GaugeValue > fast.TypicalGaugeValue && fast.GaugeValue < 100, "速さが針の位置に反映されていません");
-        Check.Equal(100d, UsageGaugeScale.ToGauge(300), "メーターの上限を超えています");
+        foreach (var pace in new[] { null, Pace(10, ratio: 0.15), Pace(90, ratio: 0.15) })
+        {
+            var fast = Speed(gpt, RecommendationTargetKey.GPT, pace)!;
+            Check.Equal(("50", new SpeedReadout("週次平均", "6.7", "%/日"), new SpeedReadout("残り", "1.0", "時間"), true),
+                (fast.RateText, fast.Sub, fast.Range, fast.HasUsage), "使用中の表示が正しくありません");
+            Check.True(fast.ToolTip.Contains("1時間あたり平均50%（使いすぎ）") && fast.ToolTip.Contains("目安は1時間あたり20%") &&
+                fast.ToolTip.Contains("約1.0時間で5時間枠がなくなる") && fast.ToolTip.Contains("1日平均6.7%使用") && fast.ToolTip.Contains("残り4.0日で使い切るなら1日約20%"),
+                $"詳細が正しくありません: {fast.ToolTip}");
+        }
 
-        // 使っていなければ針は0。残り時間は普段の速さから分かるため残す
-        var idle = Speed(gpt, RecommendationTargetKey.GPT, Pace(60))!;
-        Check.Equal(("0", 0d, "6.7", "50", false), (idle.RateText, idle.GaugeValue, idle.Sub.Value, idle.Range.Value, idle.IsInUse), "使っていない時の表示が正しくありません");
-
-        // 5時間枠より週次枠が先に尽きる場合は、週次枠の時間を示す
+        // 5時間枠より週次枠が先に尽きる場合は、週次枠の時間を示す (50%/h × 0.15 = 7.5%/h で残り3%)
         gpt.SecondaryLimit!.RemainingPercent = 3;
         var weekly = Speed(gpt, RecommendationTargetKey.GPT, Pace(60, ratio: 0.15))!;
-        Check.Equal(new SpeedReadout("残り", "20", "分"), weekly.Range, "先に尽きる週次枠の時間になっていません");
+        Check.Equal(new SpeedReadout("残り", "25", "分"), weekly.Range, "先に尽きる週次枠の時間になっていません");
         Check.True(weekly.ToolTip.Contains("週次枠がなくなる"), $"先に尽きる枠が分かりません: {weekly.ToolTip}");
 
-        // 10%/時なら、4時間後の回復まで残り50%で足りる
-        Check.Equal(new SpeedReadout("回復まで", "余裕"), Speed(Item(AiServiceType.Claude, 50, 80, hoursLeft: 4), RecommendationTargetKey.Claude, Pace(10))!.Range,
-            "回復まで足りるAIに残り時間を表示しています");
+        // 目安以下のペースなら、途中でなくならない
+        Check.Equal(new SpeedReadout("残り", "余裕"), Speed(Item(AiServiceType.Claude, 70, 80, hoursLeft: 3), RecommendationTargetKey.Claude, null)!.Range,
+            "リセットまで持つAIに残り時間を表示しています");
 
-        // 5時間枠のないAIは週次枠の速度を示す
-        var single = Speed(Item(AiServiceType.Grok, 60, 0, hoursLeft: 96), RecommendationTargetKey.Grok,
-            new UsagePaceProfile { LongTermPerHour = 3, LongTermConfidence = 0.6, LongTermCurrentPerHour = 4 })!;
-        // 3日で40%使った → 1日平均13%。残り60%を4日で使い切るには1日15%
-        Check.Equal(("4.0", "週次枠", new SpeedReadout("週次平均", "13", "%/日"), new SpeedReadout("残り", "20", "時間")), (single.RateText, single.WindowLabel, single.Sub, single.Range), "週次枠だけのAIの表示が正しくありません");
-        Check.True(single.ToolTip.Contains("使い切るなら1日約15%"), $"使い切る目安がありません: {single.ToolTip}");
-        Check.True(single.ToolTip.Contains("約30分で0に戻ります"), $"週次枠の速度が0に戻る時間が正しくありません: {single.ToolTip}");
+        // 5時間枠のないAIは1日あたりで示す。3日で60%使った → 20%/日、残り40%はあと2日。使い切る目安は40%÷4日
+        var single = Speed(Item(AiServiceType.Grok, 40, 0, hoursLeft: 96), RecommendationTargetKey.Grok, null)!;
+        Check.Equal(("20", "%/日", "週次枠", new SpeedReadout("1日目安", "10", "%/日"), new SpeedReadout("残り", "2.0", "日")),
+            (single.RateText, single.RateUnit, single.WindowLabel, single.Sub, single.Range), "週次枠だけのAIの表示が正しくありません");
+        Check.True(single.GaugeValue > UsageGaugeScale.ToGauge(1) && single.ToolTip.Contains("目安は1日あたり14%"), $"週次枠の目安が正しくありません: {single.ToolTip}");
+        // 月次枠も、目安 (3.3%/日) どおりなら同じ位置を指す
+        var monthly = Speed(Item(AiServiceType.Copilot, 50, 0, hoursLeft: 15 * 24), RecommendationTargetKey.Copilot, null)!;
+        Check.Equal(("3.3", "月次枠"), (monthly.RateText, monthly.WindowLabel), "月次枠のペースが正しくありません");
+        Near(UsageGaugeScale.ToGauge(1), monthly.GaugeValue, 0.01, "月次枠の目安の位置が正しくありません");
         return Task.CompletedTask;
     }
 
-    private static Task SpeedMeterHandlesMissingData()
+    private static Task PaceMeterHandlesMissingData()
     {
-        // 記録がないAIも、停車中の車と同じ0を示す。「計測中」のように待てば出ると思わせる言葉は使わない
+        // 記録の多いAIと、まだ記録のないAIで、右側の見出しが変わらない
+        var labels = new[] { (AiServiceType.GPT, RecommendationTargetKey.GPT, Pace(60)), (AiServiceType.Claude, RecommendationTargetKey.Claude, null), (AiServiceType.Gemini, RecommendationTargetKey.AntigravityGemini, null) }
+            .Select(x => Speed(Item(x.Item1, 93, 91), x.Item2, x.Item3)!.Range.Label).Distinct().ToArray();
+        Check.True(labels.SequenceEqual(["残り"]), $"AIによって右側の見出しが違います: {string.Join(", ", labels)}");
+
+        var unused = Speed(Item(AiServiceType.GPT, 100, 80), RecommendationTargetKey.GPT, null)!;
+        Check.Equal(("0", 0d, false, new SpeedReadout("残り", "満タン")), (unused.RateText, unused.GaugeValue, unused.HasUsage, unused.Range), "未使用の枠の表示が正しくありません");
+
+        // リセット日時が不明なら、経過時間が分からないためペースを出さない
         var gpt = Item(AiServiceType.GPT, 50, 80);
-        var none = Speed(gpt, RecommendationTargetKey.GPT, null)!;
-        Check.Equal(("0", 0d, new SpeedReadout("回復まで", "4.0", "時間"), (double?)null), (none.RateText, none.GaugeValue, none.Range, none.TypicalPerHour), "記録がないAIの表示が正しくありません");
-        Check.True(!none.ToolTip.Contains("計測中"), "「計測中」と表示しています");
+        gpt.PrimaryLimit.ResetAt = null;
+        gpt.PrimaryLimit.ResetTimeText = "";
+        var unknown = Speed(gpt, RecommendationTargetKey.GPT, null)!;
+        Check.Equal(("--", 0d, new SpeedReadout("残り", "--")), (unknown.RateText, unknown.GaugeValue, unknown.Range), "リセット日時が不明なAIの表示が正しくありません");
 
-        // 記録が少ないうちも今の速度は出し、当てにならない残り時間は出さない
-        var early = Speed(gpt, RecommendationTargetKey.GPT, Pace(60) with { FiveHourConfidence = 0.3, FiveHourCurrentPerHour = 45, RatioConfidence = 0.1 })!;
-        Check.Equal(("45", "6.7", "回復まで", (double?)null), (early.RateText, early.Sub.Value, early.Range.Label, early.TypicalPerHour), "使い始めの表示が正しくありません");
-
-        // 記録がなくても、右側には確かな情報を出して空けない
-        Check.Equal(new SpeedReadout("残量", "満タン"), Speed(Item(AiServiceType.GPT, 100, 80), RecommendationTargetKey.GPT, null)!.Range, "未使用の枠の表示が正しくありません");
-        Check.Equal(new SpeedReadout("回復まで", "3.0", "日"), Speed(Item(AiServiceType.Grok, 60, 0, hoursLeft: 72), RecommendationTargetKey.Grok, null)!.Range, "週次枠の回復までの日数が正しくありません");
-
-        gpt.PrimaryLimit.RemainingPercent = 0;
-        var exhausted = Speed(gpt, RecommendationTargetKey.GPT, Pace(60) with { FiveHourCurrentPerHour = 45 })!;
-        Check.Equal(("0", new SpeedReadout("回復まで", "4.0", "時間")), (exhausted.RateText, exhausted.Range), "枯渇中の表示が正しくありません");
+        gpt = Item(AiServiceType.GPT, 0, 80);
+        var exhausted = Speed(gpt, RecommendationTargetKey.GPT, Pace(60))!;
+        Check.Equal(("100", new SpeedReadout("回復まで", "4.0", "時間")), (exhausted.RateText, exhausted.Range), "枯渇中の表示が正しくありません");
         gpt.SecondaryLimit!.RemainingPercent = 0;
         Check.Equal(new SpeedReadout("回復まで", "4.0", "日"), Speed(gpt, RecommendationTargetKey.GPT, Pace(60))!.Range, "週次枠も枯渇した時に、5時間枠だけの回復時刻を示しています");
         gpt.CliInfo.IsSubscribed = false;
-        Check.Equal(null, Speed(gpt, RecommendationTargetKey.GPT, Pace(60)), "未契約のAIに速度計を表示しています");
+        Check.Equal(null, Speed(gpt, RecommendationTargetKey.GPT, Pace(60)), "未契約のAIにペースメーターを表示しています");
         return Task.CompletedTask;
     }
 
@@ -413,7 +406,9 @@ internal static class UsagePaceTests
         // 桁が増える場合 (10%以上は整数、上限は100%/日)
         Check.Equal("10", Sub(AiServiceType.Claude, RecommendationTargetKey.Claude, 60, Now.AddDays(3)).Value, "2桁の週次平均が正しくありません");
         Check.Equal("100", Sub(AiServiceType.GPT, RecommendationTargetKey.GPT, 0, Now.AddDays(6.5)).Value, "1日で使い切った時の週次平均が正しくありません");
-        Check.Equal(new SpeedReadout("月次平均", "2.0", "%/日"), Sub(AiServiceType.Copilot, RecommendationTargetKey.Copilot, 80, Now.AddDays(20)), "月次枠の平均が正しくありません");
+        // 針が週次・月次枠のAIでは、同じ平均を繰り返さず、使い切るための1日の目安を示す
+        Check.Equal(new SpeedReadout("1日目安", "4.0", "%/日"), Sub(AiServiceType.Copilot, RecommendationTargetKey.Copilot, 80, Now.AddDays(20)), "月次枠の目安が正しくありません");
+        Check.Equal("30", Sub(AiServiceType.Grok, RecommendationTargetKey.Grok, 30, Now.AddHours(6)).Value, "リセットまで1日未満の目安が、残量を超えています");
         Check.Equal("0", Sub(AiServiceType.GPT, RecommendationTargetKey.GPT, 100, null).Value, "未使用の週次平均が0ではありません");
         Check.Equal("--", Sub(AiServiceType.GPT, RecommendationTargetKey.GPT, 80, null).Value, "リセット日時が不明なのに平均を出しています");
         return Task.CompletedTask;
@@ -468,18 +463,18 @@ internal static class UsagePaceTests
         double peak = 0;
         gauge.IsStandby = false;
         Wait(600, () => peak = Math.Max(peak, Needle()));
-        // 動いている間に新しい速度が届いても、途中で止めずに最後に合わせる
+        // 動いている間に新しいペースが届いても、途中で止めずに最後に合わせる
         gauge.Speed = 71;
         Wait(3000, () => peak = Math.Max(peak, Needle()));
         if (SystemParameters.ClientAreaAnimation) Check.True(peak > 99, $"針が振り切れていません: {peak:F1}");
-        Near(71, Needle(), 0.1, "始動後に今の速度で止まっていません");
+        Near(71, Needle(), 0.1, "始動後に今のペースで止まっていません");
 
-        // 以後の更新では振り切らず、そのまま新しい速度へ動く
+        // 以後の更新では振り切らず、そのまま新しいペースへ動く
         peak = 0;
         gauge.Speed = 20;
         Wait(1300, () => peak = Math.Max(peak, Needle()));
         Check.True(peak < 72, $"更新のたびに針が振り切れています: {peak:F1}");
-        Near(20, Needle(), 0.1, "新しい速度に合っていません");
+        Near(20, Needle(), 0.1, "新しいペースに合っていません");
     }
 
     private static Task SpeedMeterFollowsCardMode()
@@ -488,21 +483,17 @@ internal static class UsagePaceTests
         gemini.ExternalFiveHourLimit = new UsageLimitInfo { Title = "5時間制限 外部", RemainingPercent = 40, ResetAt = Now.AddHours(4) };
         gemini.ExternalWeeklyLimit = new UsageLimitInfo { Title = "週次制限 外部", RemainingPercent = 70, ResetAt = Now.AddDays(4) };
         gemini.HasExternalLimits = true;
-        UsageSpeedMeter.Apply(gemini, new Dictionary<RecommendationTargetKey, UsagePaceProfile>
-        {
-            [RecommendationTargetKey.AntigravityGemini] = Pace(15) with { FiveHourCurrentPerHour = 15 },
-            [RecommendationTargetKey.AntigravityExternal] = Pace(80) with { FiveHourCurrentPerHour = 80 }
-        }, Now);
-        Check.Equal("15", gemini.CardSpeed?.RateText, "Gemini枠の速度が表示されていません");
+        UsageSpeedMeter.Apply(gemini, new Dictionary<RecommendationTargetKey, UsagePaceProfile>(), Now);
+        Check.Equal("20", gemini.CardSpeed?.RateText, "Gemini枠のペースが表示されていません");
         var notified = new List<string?>();
         gemini.PropertyChanged += (_, e) => notified.Add(e.PropertyName);
         gemini.CycleCardMode();
-        Check.True(notified.Contains(nameof(AiUsageItem.CardSpeed)), "枠の切替が速度計へ通知されていません");
-        Check.Equal("80", gemini.CardSpeed?.RateText, "外部枠へ切り替えても速度が変わりません");
+        Check.True(notified.Contains(nameof(AiUsageItem.CardSpeed)), "枠の切替がペースメーターへ通知されていません");
+        Check.Equal("60", gemini.CardSpeed?.RateText, "外部枠へ切り替えてもペースが変わりません");
         gemini.IsSpeedMeterEnabled = false;
         Check.Equal(null, gemini.CardSpeed, "設定でOFFにしてもメーターが表示されています");
         gemini.IsSpeedMeterEnabled = true;
-        Check.Equal("80", gemini.CardSpeed?.RateText, "ONに戻してもメーターが表示されません");
+        Check.Equal("60", gemini.CardSpeed?.RateText, "ONに戻してもメーターが表示されません");
         return Task.CompletedTask;
     }
 
@@ -583,6 +574,168 @@ internal static class UsagePaceTests
         planner.MarkStarted([AiServiceType.GPT], Now.AddSeconds(90));
         planner.MarkFetched(gpt, Now.AddSeconds(90));
         Check.Equal(0, planner.GetDue([AiServiceType.GPT], [], Now.AddSeconds(120)).Count, "同じリセットで取得を繰り返しています");
+        return Task.CompletedTask;
+    }
+
+    private static Task PlannerFetchesOnceOnStart()
+    {
+        var planner = new UsageRefreshPlanner(TimeSpan.FromMinutes(5));
+        AiServiceType[] services = [AiServiceType.Claude, AiServiceType.Gemini];
+        AiUsageItem claude = Item(AiServiceType.Claude, 90, 90), gemini = Item(AiServiceType.Gemini, 90, 90);
+        void Fetch(double minutes)
+        {
+            planner.MarkStarted(services, Now.AddMinutes(minutes));
+            planner.MarkFetched(claude, Now.AddMinutes(minutes));
+            planner.MarkFetched(gemini, Now.AddMinutes(minutes));
+        }
+        void Start(double minutes) { foreach (var service in services) planner.MarkWorkStarted(service, Now.AddMinutes(minutes)); }
+        string Due(double minutes) => string.Join(",", planner.GetDue(services, [], Now.AddMinutes(minutes)));
+
+        foreach (int minutes in new[] { 0, 5, 10, 15 }) Fetch(minutes);
+        Check.Equal("", Due(19), "前提: 知らせがなければ通常の間隔です");
+        // 前回の取得から時間がたっていれば、すぐ取得する。15分間隔に延ばしたAntigravityも同じ
+        Start(19);
+        Check.Equal("Claude", Due(19), "動き始めに取得していません");
+        Check.Equal("Claude,Gemini", Due(20), "間隔を延ばしたAntigravityを、動き始めに取得していません");
+        // 取得したら元の間隔へ戻る
+        Fetch(20);
+        Check.Equal("", Due(24), "動き始めの1回の後も、短い間隔を続けています");
+        // 指示を送り続けても、使用中の間隔 (3分・Antigravityは5分) より細かくは取得しない
+        foreach (double minutes in new[] { 20.5, 21, 22 }) Start(minutes);
+        Check.Equal("", Due(22.5), "知らせのたびに取得しています");
+        Check.Equal("Claude", Due(23), "Antigravityまで3分で取得しています");
+        // 取得に失敗した後は早めない
+        claude.CliInfo.HasUsageError = true;
+        Fetch(30);
+        Start(31);
+        Check.True(!Due(34).Contains("Claude") && Due(35).Contains("Claude"), "取得に失敗した後も間隔を短くしています");
+        return Task.CompletedTask;
+    }
+
+    private static async Task ReceivesStartSignals()
+    {
+        foreach (var (tool, expected) in new (string, AiServiceType?)[]
+        {
+            ("claude", AiServiceType.Claude), ("codex", AiServiceType.GPT), ("antigravity", AiServiceType.Gemini),
+            ("grok", AiServiceType.Grok), ("copilot", AiServiceType.Copilot), ("", null), ("unknown", null)
+        })
+            Check.Equal(expected, AiStartSignalListener.ParseTool(tool), $"{tool} の判定が正しくありません");
+
+        var pipeName = $"AIUsageChecker.Tests.{Guid.NewGuid():N}";
+        var received = new System.Collections.Concurrent.ConcurrentBag<AiServiceType>();
+        using var listener = new AiStartSignalListener(received.Add, pipeName);
+        async Task Send(string payload)
+        {
+            using var client = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeDirection.Out);
+            await client.ConnectAsync(3000);
+            // 長すぎる内容は、受け取り側が途中で接続を閉じる。
+            try { await client.WriteAsync(System.Text.Encoding.UTF8.GetBytes(payload)); } catch (IOException) { }
+        }
+
+        // つないですぐ閉じる相手がいても、次の知らせを待たせない
+        for (int i = 0; i < 50; i++) await Send("");
+        await Send(new string('x', 5000));
+        await Task.WhenAll(Enumerable.Range(0, 10).Select(i => Send(i % 2 == 0 ? "claude" : "codex")));
+        for (int i = 0; i < 100 && received.Count < 10; i++) await Task.Delay(20);
+        Check.Equal((5, 5), (received.Count(x => x == AiServiceType.Claude), received.Count(x => x == AiServiceType.GPT)), "同時に届いた知らせを取りこぼしました");
+    }
+
+    private static Task HooksKeepOtherSettings()
+    {
+        using var temp = new TemporaryDirectory();
+        string PathOf(string file) => temp.FilePath(file);
+        void Put(string file, string text) { Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!); File.WriteAllText(PathOf(file), text); }
+        const string other = "powershell.exe -File \\\"C:/other/ai-notify.ps1\\\"";
+        string claude = "{\n  \"model\": \"作業用\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"" + other +
+            "\",\n            \"timeout\": 10\n          }\n        ]\n      }\n    ]\n  },\n  \"theme\": \"dark\"\n}\n";
+        string antigravity = "{\n  \"other-app\": {\n    \"enabled\": true,\n    \"PreInvocation\": [\n      {\n        \"command\": \"" + other + "\"\n      }\n    ]\n  }\n}";
+        Put(".claude/settings.json", claude);
+        Put(".gemini/config/hooks.json", antigravity);
+        Put(".codex/config.toml", "");
+        Put(".grok/hooks/other-app.json", "{}");
+        Put(".copilot/config.json", "{}");
+        var before = Directory.GetFiles(PathOf("."), "*", SearchOption.AllDirectories).Order().ToArray();
+
+        var installer = new AiStartHookInstaller(PathOf("."));
+        Check.Equal(0, installer.GetInstalledTools().Count, "設定前なのに設定済みです");
+        Check.Equal(0, installer.Install().Count, "設定に失敗しました");
+        Check.Equal("Claude,Codex,Antigravity,Grok,Copilot", string.Join(",", installer.GetInstalledTools()), "設定済みのツールが正しくありません");
+
+        var groups = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(PathOf(".claude/settings.json")))!["hooks"]!["UserPromptSubmit"]!.AsArray();
+        Check.Equal(2, groups.Count, "既存のフックが残っていないか、二重に足しています");
+        Check.True(((string)groups[0]!["hooks"]![0]!["command"]!).Contains("C:/other/"), "既存のフックの順番が変わりました");
+        string added = (string)groups[1]!["hooks"]![0]!["command"]!;
+        Check.True(added.EndsWith("/.ai-usage-checker/notify-start.ps1\" -Tool claude") && !added.Contains('\\'), $"フックの内容が正しくありません: {added}");
+        Check.True(File.ReadAllText(PathOf(".claude/settings.json")).Contains("作業用"), "日本語が読めない形に変わりました");
+        Check.Equal(claude, File.ReadAllText(PathOf(".claude/settings.json.ai-usage-checker-backup")), "変更前の控えがありません");
+        var named = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(PathOf(".gemini/config/hooks.json")))!;
+        Check.True(named["other-app"] != null && named["ai-usage-checker"]!["PreInvocation"]!.AsArray().Count == 1, "Antigravityのフックが正しくありません");
+
+        // 設定し直しても書き換えない (Codexの承認をやり直させない)
+        var written = File.GetLastWriteTimeUtc(PathOf(".codex/hooks.json"));
+        string codex = File.ReadAllText(PathOf(".codex/hooks.json"));
+        Thread.Sleep(20);
+        installer.Install();
+        Check.Equal((written, codex), (File.GetLastWriteTimeUtc(PathOf(".codex/hooks.json")), File.ReadAllText(PathOf(".codex/hooks.json"))), "同じ内容なのに書き換えています");
+
+        // 選んだ記録がなくても、フックがあれば以前ONにしたものとして引き継ぎ、保存する
+        var settings = System.Text.Json.JsonSerializer.Deserialize<RecommendationSettings>("{\"ShowSpeedMeter\":true}")!;
+        int saves = 0;
+        var vm = new RecommendationSettingsViewModel(settings, () => saves++, installer);
+        vm.ApplyStartHook();
+        Check.True(settings.RefreshOnWorkStart == true && saves == 1 && installer.GetInstalledTools().Count == 5, "以前ONにした設定を引き継いでいません");
+        vm.ResetDefaultsCommand.Execute(null);
+        saves = 0;
+        Check.True(vm.IsStartHookEnabled && vm.StartHookStatus.Contains("/hooks で承認"), $"設定画面の表示が正しくありません: {vm.StartHookStatus}");
+
+        // 設定画面のスイッチから取り除くと元どおりになり、起動し直しても足さない
+        vm.IsStartHookEnabled = false;
+        Check.True(!vm.IsStartHookEnabled && saves == 1 && installer.GetInstalledTools().Count == 0, "取り除いた後も設定済みか、OFFを保存していません");
+        settings = System.Text.Json.JsonSerializer.Deserialize<RecommendationSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!;
+        vm = new RecommendationSettingsViewModel(settings, () => { }, installer);
+        vm.ApplyStartHook();
+        vm.IsOpen = true;
+        Check.True(!vm.IsStartHookEnabled && installer.GetInstalledTools().Count == 0, "OFFにしたのに、起動し直すとフックを足しています");
+        Check.Equal(claude, File.ReadAllText(PathOf(".claude/settings.json")), "Claudeの設定が元に戻っていません");
+        Check.Equal(antigravity, File.ReadAllText(PathOf(".gemini/config/hooks.json")), "Antigravityの設定が元に戻っていません");
+        var after = Directory.GetFiles(PathOf("."), "*", SearchOption.AllDirectories).Where(x => !x.EndsWith("-backup")).Order().ToArray();
+        Check.True(before.SequenceEqual(after), $"余分なファイルが残っています: {string.Join(", ", after.Except(before))}");
+
+        // 既定はOFF。選ぶまでは、ほかのツールの設定に触らない
+        vm = new RecommendationSettingsViewModel(new RecommendationSettings(), () => { }, installer);
+        vm.ApplyStartHook();
+        vm.IsOpen = true;
+        vm.ResetDefaultsCommand.Execute(null);
+        Check.True(!vm.IsStartHookEnabled && installer.GetInstalledTools().Count == 0, "既定でフックを足しています");
+
+        // ONにすると、起動し直してもONのまま
+        vm.IsStartHookEnabled = true;
+        settings = System.Text.Json.JsonSerializer.Deserialize<RecommendationSettings>(System.Text.Json.JsonSerializer.Serialize(new RecommendationSettings { RefreshOnWorkStart = true }))!;
+        vm = new RecommendationSettingsViewModel(settings, () => { }, installer);
+        vm.ApplyStartHook();
+        Check.True(vm.IsStartHookEnabled && installer.GetInstalledTools().Count == 5, "ONにした設定を覚えていません");
+        return Task.CompletedTask;
+    }
+
+    private static Task HooksSkipBrokenSettings()
+    {
+        using var temp = new TemporaryDirectory();
+        var home = temp.FilePath("ユーザー 名");
+        foreach (var folder in new[] { ".claude", ".codex", ".gemini/antigravity" }) Directory.CreateDirectory(Path.Combine(home, folder));
+        string claudePath = Path.Combine(home, ".claude", "settings.json"), codexPath = Path.Combine(home, ".codex", "hooks.json");
+        File.WriteAllText(claudePath, "{ \"model\": ");
+        File.WriteAllText(codexPath, "{\"hooks\":[]}");
+
+        var vm = new RecommendationSettingsViewModel(new RecommendationSettings(), () => { }, new AiStartHookInstaller(home));
+        vm.IsStartHookEnabled = true;
+        vm.IsOpen = true;
+        Check.True(vm.IsStartHookEnabled && vm.StartHookStatus.Contains("設定済み: Antigravity") && vm.StartHookStatus.Contains("Claude・Codex は設定ファイルを変更できませんでした"),
+            $"設定できなかったツールが分かりません: {vm.StartHookStatus}");
+        Check.Equal(("{ \"model\": ", "{\"hooks\":[]}"), (File.ReadAllText(claudePath), File.ReadAllText(codexPath)), "壊れた設定を書き換えました");
+        Check.True(!Directory.Exists(Path.Combine(home, ".grok")) && !Directory.Exists(Path.Combine(home, ".copilot")), "未導入のツールのフォルダーを作りました");
+        // Antigravityは引用符を受け付けないため、空白のあるパスは相対パスにする
+        var command = (string)System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(home, ".gemini", "config", "hooks.json")))!["ai-usage-checker"]!["PreInvocation"]![0]!["command"]!;
+        Check.True(command.Contains("-File ../../.ai-usage-checker/notify-start.ps1 -Tool antigravity"), $"空白のあるパスの扱いが正しくありません: {command}");
         return Task.CompletedTask;
     }
 

@@ -7,8 +7,9 @@ namespace AIUsageChecker.Services;
 
 /// <summary>
 /// 自動更新で、今どのAIを取得し直すべきかを決める。
-/// 基本は設定間隔 (既定5分)。使用中のAIは速度計がすぐ動くよう短く (既定3分)、取得の重いAIや未契約のAIは
+/// 基本は設定間隔 (既定5分)。使用中のAIはペースメーターがすぐ動くよう短く (既定3分)、取得の重いAIや未契約のAIは
 /// 残量に動きがなければ長く (既定15分) する。リセット時刻を過ぎたAIは間隔を待たずに取得する。
+/// フックが作業の開始を知らせた時は、次の1回だけ使用中と同じ間隔まで早める (取得の回数が今までの上限を超えることはない)。
 /// </summary>
 internal sealed class UsageRefreshPlanner(TimeSpan baseInterval)
 {
@@ -16,7 +17,7 @@ internal sealed class UsageRefreshPlanner(TimeSpan baseInterval)
     private const int UnchangedCountForIdle = 3;
     private const double InUseMultiplier = 0.6;
     private static readonly TimeSpan MinInUseInterval = TimeSpan.FromMinutes(1);
-    // 残量が減ってからこの時間は使用中とみなす。速度計の針が0へ戻るまでの時間と同じ。
+    // 残量が減ってからこの時間は使用中とみなす。
     private static readonly TimeSpan InUseDuration = TimeSpan.FromMinutes(15);
     // 短い間隔が続くと利用量APIに拒否されることがあるため、失敗後はしばらく設定間隔に戻す。
     private static readonly TimeSpan ErrorCooldown = TimeSpan.FromHours(1);
@@ -32,6 +33,7 @@ internal sealed class UsageRefreshPlanner(TimeSpan baseInterval)
         public int UnchangedCount { get; set; }
         public DateTime? LastUsedAt { get; set; }
         public DateTime? LastErrorAt { get; set; }
+        public DateTime? WorkStartedAt { get; set; }
         public bool IsEligible { get; set; }
         public List<DateTime> ResetTimes { get; set; } = [];
     }
@@ -42,6 +44,9 @@ internal sealed class UsageRefreshPlanner(TimeSpan baseInterval)
     {
         foreach (var service in services) GetState(service).StartedAt = now;
     }
+
+    /// <summary>フックが知らせた作業の開始を記録する。次の取得で役目を終える。</summary>
+    public void MarkWorkStarted(AiServiceType service, DateTime now) => GetState(service).WorkStartedAt = now;
 
     public void MarkFetched(AiUsageItem item, DateTime now)
     {
@@ -81,13 +86,14 @@ internal sealed class UsageRefreshPlanner(TimeSpan baseInterval)
     {
         // Antigravityは取得のたびにCLIを起動し、1回約4秒とほかのAIの10倍ほどの負荷がかかる。
         bool isHeavy = service == AiServiceType.Gemini;
-        bool inUse = now - state.LastUsedAt < InUseDuration;
+        bool hasStarted = state.WorkStartedAt > state.StartedAt;
+        bool inUse = hasStarted || now - state.LastUsedAt < InUseDuration;
         if (inUse && !isHeavy && !(now - state.LastErrorAt < ErrorCooldown))
         {
             var shortened = baseInterval * InUseMultiplier;
             return shortened > MinInUseInterval ? shortened : MinInUseInterval;
         }
-        bool canWait = (isHeavy || !state.IsEligible) && state.UnchangedCount >= UnchangedCountForIdle;
+        bool canWait = !hasStarted && (isHeavy || !state.IsEligible) && state.UnchangedCount >= UnchangedCountForIdle;
         return canWait && !likelyNext.Contains(service) ? baseInterval * IdleMultiplier : baseInterval;
     }
 

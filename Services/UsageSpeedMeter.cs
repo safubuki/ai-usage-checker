@@ -5,12 +5,17 @@ using AIUsageChecker.Models;
 namespace AIUsageChecker.Services;
 
 /// <summary>
-/// 直近の消費と学習したペースを、カードの速度計に変換する。
-/// 針は「今」の速度、残り時間は変動しにくい「普段」の速度から求める (車の速度計と航続可能距離の関係)。
-/// 残り時間はおすすめ計算と同じ見積もりだが、こちらは温存ラインではなく 0% になるまでの時間を示す。
+/// 残量とリセット日時を、カードのペースメーターに変換する。
+/// 針は今回の枠が始まってからの平均ペースで、残り時間も同じペースで使い続けた場合の見込み。
+/// 学習した記録がなくても求まるため、どのAIも使い始めから同じ形で表示できる。
+/// おすすめ計算の残り時間とは異なり、温存ラインではなく 0% になるまでの時間を示す。
 /// </summary>
 internal static class UsageSpeedMeter
 {
+    private const double FiveHourWindow = 5.0;
+    // 枠が始まった直後の数%を極端なペースと見せないための、経過時間の下限。
+    private const double MinElapsedHours = 0.5;
+    private const double MinElapsedDays = 1.0;
     // おすすめで使える時間を案内する基準 (UsageForecast.HasReliableRunway) と同じ。
     private const double MinConfidence = 0.4;
     private const string UnknownValue = "--";
@@ -34,113 +39,116 @@ internal static class UsageSpeedMeter
     {
         double? fiveHour = target.FiveHourLimit?.RemainingPercent;
         double? longTerm = target.LongTermLimit?.RemainingPercent;
+        bool isFiveHour = fiveHour.HasValue;
         string longLabel = target.CycleDays >= 28.0 ? "月次枠" : "週次枠";
-        string label = fiveHour.HasValue ? "5時間枠" : longLabel;
-        bool isExhausted = fiveHour is <= 0 || longTerm is <= 0;
+        string label = isFiveHour ? "5時間枠" : longLabel;
+        string perUnit = isFiveHour ? "1時間" : "1日";
 
-        double current = isExhausted ? 0 : (fiveHour.HasValue ? pace.FiveHourCurrentPerHour : pace.LongTermCurrentPerHour) ?? 0;
         double? daysLeft = AiRecommendationService.ResolveDaysRemaining(target.LongTermLimit, target.CycleDays, now);
-        var sub = SpeedReadout.Empty;
-        string subLine = "";
-        if (longTerm.HasValue)
-        {
-            string perDay = FormatDailyAverage(100.0 - longTerm.Value, target.CycleDays, daysLeft);
-            sub = new($"{longLabel[..2]}平均", perDay, "%/日");
-            subLine = perDay == UnknownValue ? "" : $"{longLabel}: 今回のリセットから1日平均{perDay}%使用";
-            if (subLine.Length > 0 && longTerm > 0 && daysLeft >= 1.0)
-                subLine += $"。残り{daysLeft.Value:F1}日で使い切るなら1日約{FormatRate(longTerm.Value / daysLeft.Value)}%";
-        }
-        double? typical = fiveHour.HasValue ? pace.FiveHourPerHour : pace.LongTermPerHour;
-        if ((fiveHour.HasValue ? pace.FiveHourConfidence : pace.LongTermConfidence) < MinConfidence) typical = null;
+        double? hoursLeft = AiRecommendationService.ResolveHoursRemaining(target.FiveHourLimit, now);
+        // リセット時刻を過ぎて次の取得を待つ間は、枠の終わりまで経過したとみなす。
+        if (hoursLeft == null && target.FiveHourLimit?.ResetAt <= now) hoursLeft = 0;
 
-        var lines = new List<string>
-        {
-            current > 0
-                ? $"今の消費速度: {label}が1時間に約{FormatRate(current)}%減る速さ（{GetLevelText(current)}）"
-                : $"今は使っていません。使うと、{label}が1時間に何%減るかを針で示します。"
-        };
-        if (current > 0)
-        {
-            var window = (fiveHour.HasValue ? UsagePaceEstimator.FiveHourSpeed : UsagePaceEstimator.LongTermSpeed).Window;
-            lines.Add($"使うのをやめると、約{window.TotalMinutes:F0}分で0に戻ります。");
-        }
-        if (typical.HasValue)
-        {
-            lines.Add($"普段の使用中の速さ: 約{FormatRate(typical.Value)}%/h（メーターの白い印）");
-        }
+        double used = 100.0 - (fiveHour ?? longTerm ?? 100.0);
+        double targetRate = 100.0 / (isFiveHour ? FiveHourWindow : target.CycleDays);
+        double? longRate = longTerm.HasValue
+            ? AverageRate(100.0 - longTerm.Value, target.CycleDays, daysLeft, MinElapsedDays)
+            : null;
+        double? rate = isFiveHour ? AverageRate(used, FiveHourWindow, hoursLeft, MinElapsedHours) : longRate;
+        double ratio = (rate ?? 0) / targetRate;
 
-        double? fiveHourReset = AiRecommendationService.ResolveHoursRemaining(target.FiveHourLimit, now);
-        double? longTermReset = AiRecommendationService.ResolveHoursRemaining(target.LongTermLimit, now);
+        var lines = new List<string>();
+        if (rate == null)
+        {
+            lines.Add("リセット日時が分からないため、ペースを計算できません。");
+        }
+        else if (rate <= 0)
+        {
+            lines.Add($"今回の{label}は、まだ使っていません。");
+        }
+        else
+        {
+            lines.Add($"使用ペース: {perUnit}あたり平均{FormatRate(rate.Value)}%（{GetLevelText(ratio)}）");
+            lines.Add($"今回の{label}で使った{used:F0}%を、経過時間で割った値です。使わずにいると少しずつ下がります。");
+        }
+        lines.Add($"▼の目安は{perUnit}あたり{FormatRate(targetRate)}%。これ以下なら、リセット前に{label}を使い切りません。");
+
         SpeedReadout range;
-        if (isExhausted)
+        if (fiveHour is <= 0 || longTerm is <= 0)
         {
             // 両方枯渇していれば、使えるようになるのは遅い方の週次・月次枠が回復した時。
-            range = CreateRecovery(longTerm is <= 0 ? longTermReset : fiveHourReset) ?? new("回復待ち", "枯渇");
+            var recovery = AiRecommendationService.ResolveHoursRemaining(longTerm is <= 0 ? target.LongTermLimit : target.FiveHourLimit, now);
+            range = recovery.HasValue ? CreateDuration("回復まで", recovery.Value) : new("回復待ち", "枯渇");
             lines.Add("使い切っています。");
         }
-        else if (typical.HasValue)
+        else if (rate is > 0)
         {
-            var forecast = UsageForecast.Create(pace, fiveHour, longTerm, 0, 0, 0, fiveHourReset,
-                daysLeft);
+            // 週次枠が先に尽きるかは、5時間枠を1%使うと週次枠が何%減るかを学習できている場合だけ分かる。
+            double? longPerHour = !isFiveHour ? rate / 24.0
+                : pace.RatioConfidence >= MinConfidence ? rate * pace.LongTermPerFiveHour
+                : null;
+            var forecast = UsageForecast.Create(
+                new UsagePaceProfile { FiveHourPerHour = isFiveHour ? rate : null, LongTermPerHour = longPerHour },
+                fiveHour, longTerm, 0, 0, 0, hoursLeft, daysLeft);
             if (forecast.LastsUntilReset)
             {
-                range = new("回復まで", "余裕");
-                lines.Add("普段の速さなら、なくなる前に回復する見込みです。");
+                range = new("残り", "余裕");
+                lines.Add("このペースなら、リセットまで持つ見込みです。");
             }
             else
             {
-                string runway = AiRecommendationService.FormatRunway(forecast.RunwayHours!.Value);
-                range = CreateDuration("残り", runway);
-                lines.Add($"普段の速さで使い続けると、約{runway}で{(forecast.IsLimitedByLongTerm ? longLabel : "5時間枠")}がなくなる見込みです。");
+                range = CreateDuration("残り", forecast.RunwayHours!.Value);
+                lines.Add($"このペースで使い続けると、約{range.Value}{range.Unit}で{(forecast.IsLimitedByLongTerm ? longLabel : "5時間枠")}がなくなる見込みです。");
             }
         }
-
         else
         {
-            // 普段の速さが分かるまでは、データがなくても確かな情報を示す。
-            range = (fiveHour ?? longTerm) >= 99.95
-                ? new("残量", "満タン")
-                : CreateRecovery(fiveHour.HasValue ? fiveHourReset : longTermReset) ?? SpeedReadout.Empty;
+            range = new("残り", rate == null ? UnknownValue : "満タン");
         }
 
-        if (subLine.Length > 0) lines.Add(subLine);
-        return new UsageSpeed(current, FormatRate(current), label, typical, sub, range, string.Join("\n", lines));
+        var sub = SpeedReadout.Empty;
+        if (longTerm.HasValue)
+        {
+            // リセットまで1日未満なら、残りをその日のうちに使い切る量とする。
+            string budget = daysLeft.HasValue ? FormatRate(longTerm.Value / Math.Max(1.0, daysLeft.Value)) : UnknownValue;
+            string average = longRate.HasValue ? FormatRate(longRate.Value) : UnknownValue;
+            sub = isFiveHour ? new($"{longLabel[..2]}平均", average, "%/日") : new("1日目安", budget, "%/日");
+            if (isFiveHour && longRate.HasValue) lines.Add($"{longLabel}: 今回のリセットから1日平均{average}%使用");
+            if (longTerm > 0 && daysLeft >= 1.0) lines.Add($"{longLabel}を残り{daysLeft.Value:F1}日で使い切るなら1日約{budget}%");
+        }
+
+        return new UsageSpeed(ratio, rate.HasValue ? FormatRate(rate.Value) : UnknownValue, isFiveHour ? "%/h" : "%/日",
+            label, sub, range, string.Join("\n", lines));
     }
 
-    /// <summary>週次・月次枠の1日平均。リセットからの使用量と日数だけで求まるため、消費の記録がなくても分かる。</summary>
-    private static string FormatDailyAverage(double used, double cycleDays, double? daysLeft)
+    /// <summary>枠が始まってからの平均ペース。使った量とリセット日時だけで求まる。リセット日時が不明なら null</summary>
+    private static double? AverageRate(double used, double windowLength, double? left, double minElapsed)
     {
-        if (used <= 0) return FormatRate(0);
-        if (!daysLeft.HasValue) return UnknownValue;
-        // リセットから1日未満は「今日使った量」とし、数時間の使用を1日分に引き延ばさない。
-        return FormatRate(used / Math.Max(1.0, cycleDays - daysLeft.Value));
+        if (used < 0.05) return 0;
+        if (!left.HasValue) return null;
+        return used / Math.Max(minElapsed, windowLength - left.Value);
     }
-
-    private static SpeedReadout? CreateRecovery(double? hours) => hours switch
-    {
-        null => null,
-        >= 48.0 => CreateDuration("回復まで", $"{hours.Value / 24.0:F1}日"),
-        _ => CreateDuration("回復まで", AiRecommendationService.FormatRunway(hours.Value))
-    };
 
     /// <summary>「3.8時間」を数字と単位に分け、数字だけを大きく見せる。</summary>
-    private static SpeedReadout CreateDuration(string label, string duration)
+    private static SpeedReadout CreateDuration(string label, double hours)
     {
-        string number = duration.TrimEnd('分', '時', '間', '日');
+        if (hours >= 48.0) return new SpeedReadout(label, $"{hours / 24.0:F1}", "日");
+        string duration = AiRecommendationService.FormatRunway(hours);
+        string number = duration.TrimEnd('分', '時', '間');
         return new SpeedReadout(label, number, duration[number.Length..]);
     }
 
-    private static string GetLevelText(double perHour) => perHour switch
+    private static string GetLevelText(double ratio) => ratio switch
     {
-        >= UsageGaugeScale.FastPerHour => "速い",
-        >= UsageGaugeScale.MediumPerHour => "標準",
-        _ => "ゆるやか"
+        >= UsageGaugeScale.FastRatio => "使いすぎ",
+        > UsageGaugeScale.TargetRatio => "やや速い",
+        _ => "余裕あり"
     };
 
-    private static string FormatRate(double perHour) => perHour switch
+    private static string FormatRate(double rate) => rate switch
     {
         <= 0 => "0",
-        < 9.95 => $"{Math.Max(0.1, perHour):F1}",
-        _ => $"{perHour:F0}"
+        < 9.95 => $"{Math.Max(0.1, rate):F1}",
+        _ => $"{rate:F0}"
     };
 }
