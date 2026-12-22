@@ -35,6 +35,14 @@ internal static class UsagePaceEstimator
 
     public static UsagePaceProfile Estimate(IReadOnlyList<UsageSample> samples, DateTime now)
     {
+        if (samples.Count > 0)
+        {
+            // 5時間枠の有無などが変わるとプランごと上限が変わり、同じ作業でも減り方が違う。今と同じ構成の記録だけを使う。
+            var latest = samples[^1];
+            samples = samples.Where(x => x.FiveHour.HasValue == latest.FiveHour.HasValue &&
+                x.LongTerm.HasValue == latest.LongTerm.HasValue).ToList();
+        }
+
         var (fiveHourRate, fiveHourConfidence) = EstimateActiveRate(samples, x => x.FiveHour, x => x.FiveHourResetAt, SubstantialFiveHour, now);
         var (ratio, ratioConfidence) = EstimateRatio(samples, now);
         var (longRate, longConfidence) = EstimateActiveRate(samples, x => x.LongTerm, x => x.LongTermResetAt, SubstantialLongTerm, now);

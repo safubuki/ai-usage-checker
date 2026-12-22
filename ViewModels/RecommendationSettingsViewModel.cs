@@ -14,17 +14,25 @@ public class RecommendationTargetItemViewModel : ViewModelBase
 {
     private readonly RecommendationTargetConfig _config;
     private readonly Action _onChanged;
+    private string _windowSummary;
 
     public RecommendationTargetItemViewModel(RecommendationTargetConfig config, Action onChanged)
     {
         _config = config;
+        _windowSummary = RecommendationSettings.GetWindowSummary(config.Key);
         _onChanged = onChanged;
         SetPriorityCommand = new RelayCommand<string>(SetPriorityByName);
     }
 
     public RecommendationTargetKey Key => _config.Key;
     public string DisplayName => RecommendationSettings.GetDisplayName(_config.Key);
-    public string WindowSummary => RecommendationSettings.GetWindowSummary(_config.Key);
+
+    /// <summary>「5h + 週次」のような枠の種類。同じAIでもプランによって違うため、取得した内容に合わせて変わる</summary>
+    public string WindowSummary
+    {
+        get => _windowSummary;
+        set => SetProperty(ref _windowSummary, value);
+    }
 
     public bool IsEnabled
     {
@@ -305,6 +313,20 @@ public class RecommendationSettingsViewModel : ViewModelBase
         }
 
         NotifyChanged();
+    }
+
+    /// <summary>枠の種類の表示を、取得できた実際のプランに合わせる。取得できていないAIは変えない。</summary>
+    public void UpdateWindowSummaries(IEnumerable<AiUsageItem> items)
+    {
+        foreach (var limits in items.Where(AiRecommendationService.IsItemEligible).SelectMany(AiRecommendationService.ExtractTargets))
+        {
+            string longTerm = limits.CycleDays >= 28.0 ? "月次" : "週次";
+            var target = Targets.FirstOrDefault(x => x.Key == limits.TargetKey);
+            if (target == null) continue;
+            target.WindowSummary = limits.LongTermLimit == null ? "5hのみ"
+                : limits.FiveHourLimit != null ? $"5h + {longTerm}"
+                : limits.CycleDays >= 28.0 ? longTerm : $"{longTerm}のみ";
+        }
     }
 
     private void NotifyChanged()

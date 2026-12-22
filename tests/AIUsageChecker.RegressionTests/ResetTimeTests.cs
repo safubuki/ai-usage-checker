@@ -269,7 +269,7 @@ internal static class ResetTimeTests
         protected override Task<List<QuotaGroup>?> FetchAgyQuotaAsync() => Task.FromResult(Quota);
     }
 
-    private sealed class QuotaHttpHandler(string quotaJson) : HttpMessageHandler
+    internal sealed class QuotaHttpHandler(string quotaJson) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

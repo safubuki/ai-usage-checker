@@ -14,8 +14,9 @@ public class MainViewModel : ViewModelBase
     private static readonly TimeSpan CliStatusRefreshInterval = TimeSpan.FromHours(6);
     // 取得が必要なAIがあるかを確認する間隔。確認だけなら通信もプロセス起動もしない。
     private static readonly TimeSpan RefreshCheckInterval = TimeSpan.FromSeconds(30);
-    // 応答の遅いAIが残っていても、この時間で起動画面を閉じて届いた分から見せる。
-    private static readonly TimeSpan StartupOverlayLimit = TimeSpan.FromSeconds(3);
+    // 全AIのメーターが一斉に動き出すよう、起動画面は応答の遅いAntigravity (実測3.7～5.8秒) も待ってから閉じる。
+    // 不調なAIがあっても、この時間で閉じて届いた分から見せる。
+    private static readonly TimeSpan StartupOverlayLimit = TimeSpan.FromSeconds(8);
 
     private readonly CliManagerService _cliManager;
     private readonly UsageFetcherService _usageFetcher;
@@ -405,6 +406,7 @@ public class MainViewModel : ViewModelBase
         // Antigravityカードの表示枠 (Gemini / 外部) はおすすめ枠が変わっても自動では切り替えない。
         // 気づかないうちに外部表示になり、Geminiが回復したと誤認するのを防ぐため、切替はユーザー操作に限る。
         RecommendationSummary = summary;
+        RecommendationSettingsVm.UpdateWindowSummaries(Items);
     }
 
     private void UpdateSpeedMeters(IReadOnlyDictionary<RecommendationTargetKey, UsagePaceProfile> paces, DateTime now)
@@ -568,6 +570,8 @@ public class MainViewModel : ViewModelBase
     {
         var now = DateTime.Now;
         _refreshPlanner.MarkWorkStarted(service, now);
+        // 起動時の取得と重なると、そちらが飛ばされて起動画面がデータのないまま閉じてしまう。
+        if (IsStartupLoading) return;
         // 前回の取得から時間がたっていれば、確認タイマーを待たずに取得する。
         if (_refreshPlanner.GetDue([service], [], now).Count > 0) _ = AutoRefreshAsync();
     }

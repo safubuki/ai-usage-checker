@@ -131,64 +131,11 @@ public class CodexQuotaClient
                 LogOutputReceived?.Invoke($"[Codex] 契約状況確認: plan_type={(string.IsNullOrEmpty(result.PlanType) ? "なし" : result.PlanType)} → {(result.IsSubscribed ? "契約中" : "未契約 (無料プラン)")}");
             }
 
-            // rate_limit 解析
-            if (root.TryGetProperty("rate_limit", out var rlElem))
+            // rate_limit 解析。プランによって枠の数や順番が違うため、位置ではなく枠の長さで種類を見分ける。
+            if (root.TryGetProperty("rate_limit", out var rlElem) && rlElem.ValueKind == JsonValueKind.Object)
             {
-                // primary_window
-                if (rlElem.TryGetProperty("primary_window", out var pwElem) && pwElem.ValueKind != JsonValueKind.Null)
-                {
-                    long windowSec = pwElem.TryGetProperty("limit_window_seconds", out var lws) ? lws.GetInt64() : 18000;
-                    double used = pwElem.TryGetProperty("used_percent", out var up) ? up.GetDouble() : 0.0;
-                    double remaining = Math.Max(0.0, 100.0 - used);
-                    string resetText = "";
-                    DateTime? resetAt = null;
-
-                    if (pwElem.TryGetProperty("reset_at", out var rAt))
-                    {
-                        var dt = DateTimeOffset.FromUnixTimeSeconds(rAt.GetInt64()).LocalDateTime;
-                        resetAt = dt;
-                        resetText = ResetTimeFormatter.Format(dt, localNow, alwaysShowDate: windowSec > 21600);
-                        if (remaining <= 0.0) resetText += " (枯渇)";
-                    }
-
-                    // 5時間枠 (<= 6時間) か 週次枠 (> 6時間) かを判定
-                    if (windowSec <= 21600)
-                    {
-                        result.HasFiveHourLimit = true;
-                        result.FiveHourRemainingPercent = remaining;
-                        result.FiveHourResetText = resetText;
-                        result.FiveHourResetAt = resetAt;
-                    }
-                    else
-                    {
-                        result.HasWeeklyLimit = true;
-                        result.WeeklyRemainingPercent = remaining;
-                        result.WeeklyResetText = resetText;
-                        result.WeeklyResetAt = resetAt;
-                    }
-                }
-
-                // secondary_window
-                if (rlElem.TryGetProperty("secondary_window", out var swElem) && swElem.ValueKind != JsonValueKind.Null)
-                {
-                    long windowSec = swElem.TryGetProperty("limit_window_seconds", out var lws) ? lws.GetInt64() : 604800;
-                    double used = swElem.TryGetProperty("used_percent", out var up) ? up.GetDouble() : 0.0;
-                    double remaining = Math.Max(0.0, 100.0 - used);
-                    string resetText = "";
-                    DateTime? resetAt = null;
-
-                    if (swElem.TryGetProperty("reset_at", out var rAt))
-                    {
-                        var dt = DateTimeOffset.FromUnixTimeSeconds(rAt.GetInt64()).LocalDateTime;
-                        resetAt = dt;
-                        resetText = ResetTimeFormatter.Format(dt, localNow, alwaysShowDate: true);
-                    }
-
-                    result.HasWeeklyLimit = true;
-                    result.WeeklyRemainingPercent = remaining;
-                    result.WeeklyResetText = resetText;
-                    result.WeeklyResetAt = resetAt;
-                }
+                ReadWindow(rlElem, "primary_window", 18000, result, localNow);
+                ReadWindow(rlElem, "secondary_window", 604800, result, localNow);
             }
 
             // additional_rate_limits (gpt-reserve)
@@ -258,6 +205,42 @@ public class CodexQuotaClient
         {
             LogOutputReceived?.Invoke($"[Codex] 取得例外: {ex.Message}");
             return null;
+        }
+    }
+
+    private static void ReadWindow(JsonElement rateLimit, string name, long defaultSeconds, CodexQuotaData result, DateTime localNow)
+    {
+        if (!rateLimit.TryGetProperty(name, out var window) || window.ValueKind != JsonValueKind.Object) return;
+
+        long windowSec = window.TryGetProperty("limit_window_seconds", out var lws) ? lws.GetInt64() : defaultSeconds;
+        double used = window.TryGetProperty("used_percent", out var up) ? up.GetDouble() : 0.0;
+        double remaining = Math.Max(0.0, 100.0 - used);
+        // 5時間枠 (<= 6時間) か 週次枠 (> 6時間) かを判定
+        bool isFiveHour = windowSec <= 21600;
+        string resetText = "";
+        DateTime? resetAt = null;
+
+        if (window.TryGetProperty("reset_at", out var rAt))
+        {
+            var dt = DateTimeOffset.FromUnixTimeSeconds(rAt.GetInt64()).LocalDateTime;
+            resetAt = dt;
+            resetText = ResetTimeFormatter.Format(dt, localNow, alwaysShowDate: !isFiveHour);
+            if (remaining <= 0.0 && name == "primary_window") resetText += " (枯渇)";
+        }
+
+        if (isFiveHour)
+        {
+            result.HasFiveHourLimit = true;
+            result.FiveHourRemainingPercent = remaining;
+            result.FiveHourResetText = resetText;
+            result.FiveHourResetAt = resetAt;
+        }
+        else
+        {
+            result.HasWeeklyLimit = true;
+            result.WeeklyRemainingPercent = remaining;
+            result.WeeklyResetText = resetText;
+            result.WeeklyResetAt = resetAt;
         }
     }
 

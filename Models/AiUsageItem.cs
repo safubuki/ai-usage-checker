@@ -284,7 +284,7 @@ public class AiUsageItem : ViewModelBase
     }
 
     /// <summary>
-    /// 外部モデル枠(5時間＋週次)が揃っているか。
+    /// 外部モデル枠(5時間・週次のどちらか)があるか。
     /// </summary>
     public bool HasExternalLimits
     {

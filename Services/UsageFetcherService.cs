@@ -758,9 +758,10 @@ public class UsageFetcherService
                 Limits = geminiGroupLimits
             });
 
+            // 表示する枠がない状態を画面に見せないよう、先に切替対象から外す。
+            item.HasExternalLimits = false;
             item.ExternalFiveHourLimit = null;
             item.ExternalWeeklyLimit = null;
-            item.HasExternalLimits = false;
 
             // 外部モデル枠 (Claude / GPT models) があれば詳細画面の内訳枠および切替枠として追加
             var thirdPartyGroup = groups?.FirstOrDefault(g => 
@@ -812,9 +813,8 @@ public class UsageFetcherService
                     });
                 }
 
-                // 外部モデル枠 (5時間＋週次) が揃っている場合のみ切替対象に追加
-                item.HasExternalLimits = item.ExternalFiveHourLimit != null
-                    && item.ExternalWeeklyLimit != null;
+                // プランによっては片方の枠しかないため、どちらかがあれば切替対象に追加
+                item.HasExternalLimits = externalGroupLimits.Count > 0;
             }
         }
         else

@@ -539,7 +539,7 @@
                 </Grid>
 
                 <!-- 4. 起動時ローディングオーバーレイ (初回データ取得中のスプラッシュ演出)
-                     長くても5秒ほどで閉じる (MainViewModel.StartupOverlayLimit)。演出を Forever にすると、
+                     長くても9秒ほどで閉じる (MainViewModel.StartupOverlayLimit)。演出を Forever にすると、
                      閉じた後も見えないまま描画が続いてCPUを使い続けるため、10秒で止める -->
                 <Grid x:Name="StartupLoadingOverlay"
                       Grid.Row="0" Grid.RowSpan="2"

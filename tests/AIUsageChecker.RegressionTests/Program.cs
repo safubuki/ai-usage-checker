@@ -11,6 +11,7 @@ var tests = UsageFetcherRecoveryTests.GetCases().Concat(GrokQuotaClientTests.Get
     .Concat(ResetTimeTests.GetCases())
     .Concat(RecommendationTests.GetCases())
     .Concat(UsagePaceTests.GetCases())
+    .Concat(PlanWindowTests.GetCases())
     .Append(new TestCase("詳細画面とカードドラッグの操作・配置", () =>
     {
         DetailViewChecks.Run();

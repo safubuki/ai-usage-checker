@@ -154,6 +154,7 @@ public class RecommendationSettings
         _ => key.ToString()
     };
 
+    /// <summary>取得前に表示する、標準的なプランの枠の種類</summary>
     public static string GetWindowSummary(RecommendationTargetKey key) => key switch
     {
         RecommendationTargetKey.AntigravityGemini => "5h + 週次",

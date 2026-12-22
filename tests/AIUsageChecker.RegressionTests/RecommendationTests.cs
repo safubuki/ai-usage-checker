@@ -700,8 +700,55 @@ internal static class RecommendationTests
         SaveImage(settingsView, 458, 282, "popup-recommendation-settings.png");
 
         AssertFuelEmptyDisplay();
+        AssertPlanChangeDisplay();
 
         Console.WriteLine("成功: おすすめ最適化UI: 案A順位バッジ・1位ハイライト・カード寸法維持・設定ポップアップ表示");
+    }
+
+    /// <summary>表示中のカードで5時間枠の有無が変わった時に、Grokと同じ単一枠の表示と元の2段表示が切り替わるか。</summary>
+    private static void AssertPlanChangeDisplay()
+    {
+        using var temp = new TemporaryDirectory();
+        var fetcher = new PlanWindowTests.PlanFetcher(temp.FilePath("cache.json"));
+        AiUsageItem[] items = [.. new[] { AiServiceType.GPT, AiServiceType.Claude, AiServiceType.Gemini }.Select(PlanWindowTests.CreateItem)];
+        var panel = new WrapPanel { Width = 474, Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x11, 0x0E)) };
+        var cards = items.Select(item => new UsageCardView { DataContext = item, Width = 154, Margin = new Thickness(2) }).ToArray();
+        foreach (var card in cards) panel.Children.Add(card);
+
+        foreach (bool hasFiveHour in new[] { true, false, true, false })
+        {
+            fetcher.HasFiveHour = hasFiveHour;
+            foreach (var item in items)
+            {
+                // アプリと同じく、取得は裏で行い、反映は画面のスレッドで行う。
+                Task.Run(async () => { await foreach (var _ in fetcher.FetchEachAsync([item.ServiceType])) { } }).GetAwaiter().GetResult();
+                fetcher.ApplyUsage(item);
+                if (item.ServiceType == AiServiceType.Gemini) item.CardMode = AntigravityCardMode.External;
+                UsageSpeedMeter.Apply(item, new Dictionary<RecommendationTargetKey, UsagePaceProfile>(), DateTime.Now);
+            }
+            panel.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
+            panel.Measure(new Size(474, 180));
+            panel.Arrange(new Rect(0, 0, 474, 180));
+            panel.UpdateLayout();
+            panel.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+            foreach (var card in cards)
+            {
+                string name = $"{((AiUsageItem)card.DataContext).DisplayName} (5時間枠={hasFiveHour})";
+                Check.Equal((154d, 174d), (card.ActualWidth, card.ActualHeight), $"{name}: 枠の数でカードの寸法が変わりました");
+                var ring = (FrameworkElement)card.FindName("SingleLimitRing");
+                Check.Equal(!hasFiveHour, IsShown(ring), $"{name}: 単一枠の表示に切り替わっていません");
+                Check.Equal(hasFiveHour, IsShown((FrameworkElement)card.FindName("PrimaryLimitPercentText")), $"{name}: 2段の表示に切り替わっていません");
+                Check.Equal(hasFiveHour ? "70%" : "80%", ((TextBlock)card.FindName(hasFiveHour ? "PrimaryLimitPercentText" : "SingleLimitPercentText")).Text, $"{name}: 残量が合っていません");
+            }
+        }
+        SaveImage(panel, 474, 180, "cards-weekly-only.png");
+
+        static bool IsShown(DependencyObject? element)
+        {
+            for (; element != null; element = VisualTreeHelper.GetParent(element))
+                if (element is UIElement { Visibility: not Visibility.Visible }) return false;
+            return true;
+        }
     }
 
     private static void AssertFuelEmptyDisplay()
