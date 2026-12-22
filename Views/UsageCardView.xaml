@@ -36,6 +36,8 @@
         <SolidColorBrush x:Key="InstrumentPanelBorder" Color="#16FFFFFF"/>
         <SolidColorBrush x:Key="FuelEmptyBrush" Color="#F87171"/>
         <SolidColorBrush x:Key="FuelEmptyTrackBrush" Color="#78EF4444"/>
+        <SolidColorBrush x:Key="PaceFastBrush" Color="#FBBF24"/>
+        <SolidColorBrush x:Key="PaceExcessiveBrush" Color="#F87171"/>
     </UserControl.Resources>
 
     <Grid Cursor="Hand">
@@ -543,7 +545,7 @@
                 </Border>
 
                 <!-- 計器盤 (車のインパネ風): 中央の針と数字が今回の枠の平均ペースで、どの枠かを下に明記する。
-                     左は週次枠の1日平均 (週次・月次枠だけのAIは1日の目安)、右は同じペースで使える残り時間。
+                     左は週次枠の1日平均 (週次・月次枠だけのAIは1日の目安)、右は週次枠がなくなる時期 (枠が1つだけのAIは残り時間)。
                      背景は半透明にし、おすすめ・枯渇などで変わるカードの色になじませる -->
                 <Border x:Name="SpeedMeter" Grid.Row="2" Margin="-3,2,-3,0" Padding="2,2,2,2"
                         CornerRadius="7" Background="{StaticResource InstrumentPanelBackground}" BorderBrush="{StaticResource InstrumentPanelBorder}" BorderThickness="1"
@@ -561,9 +563,16 @@
                                 </Viewbox>
                             </StackPanel>
                             <DataTemplate.Triggers>
-                                <!-- 「余裕」など単位のない言葉は、数字より幅を取るため少し小さくする -->
+                                <!-- 「余裕」「なし」など単位のない言葉は、数字より幅を取るため少し小さくする -->
                                 <DataTrigger Binding="{Binding Unit}" Value="">
                                     <Setter TargetName="ReadoutValue" Property="FontSize" Value="11"/>
+                                </DataTrigger>
+                                <!-- 週次枠がリセットまで持たない時だけ、左右の数字に同じ色を付ける。残り期間の半分以下しか持たなければ赤 -->
+                                <DataTrigger Binding="{Binding Level}" Value="Fast">
+                                    <Setter TargetName="ReadoutValue" Property="Foreground" Value="{StaticResource PaceFastBrush}"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Level}" Value="Excessive">
+                                    <Setter TargetName="ReadoutValue" Property="Foreground" Value="{StaticResource PaceExcessiveBrush}"/>
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>

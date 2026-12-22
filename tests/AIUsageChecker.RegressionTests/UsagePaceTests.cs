@@ -30,6 +30,9 @@ internal static class UsagePaceTests
         yield return new("おすすめ最適化: 履歴がなければ従来の点数と一致", NoHistoryKeepsScores);
         yield return new("ペースメーター: 枠が始まってからの平均で示し、使わなければ時間とともに下がる", PaceAveragesOverWindow);
         yield return new("ペースメーター: 同じペースで使える残り時間と、先に尽きる枠を表示", PaceMeterShowsRunway);
+        yield return new("ペースメーター: 週次枠が持たないペースなら、色となくなるまでの日数で知らせる", PaceMeterWarnsWeeklyOveruse);
+        yield return new("ペースメーター: 週次枠は残り日数の半分以下しか持たない時に赤くし、週の後半でも知らせる", WeeklyColorFollowsDaysLeft);
+        yield return new("ペースメーター: 5時間枠を使っても、使い切っても、リセットされても右側は週次枠のまま", RangeIgnoresFiveHourWindow);
         yield return new("ペースメーター: 記録がなくても全AIで同じ形に示し、枯渇・日時不明・未契約を区別", PaceMeterHandlesMissingData);
         yield return new("ペースメーター: 週次・月次枠は1日単位で示し、使い始めや日時不明でも誤解させない", SpeedMeterShowsDailyAverage);
         yield return new("ペースメーター: 表示した時に針が一度振り切ってから、今のペースで止まる", GaugeSweepsOnStartUp);
@@ -322,7 +325,8 @@ internal static class UsagePaceTests
         // 枠が始まった直後の数%を、極端なペースと見せない
         Check.Equal("4.0", At(98, 0.05).RateText, "使い始めのペースが過大です");
         // リセット時刻を過ぎて次の取得を待つ間も、急に跳ね上がらない
-        Check.Equal(("16", "余裕"), (At(20, 5.02).RateText, At(20, 5.02).Range.Value), "リセット直後の表示が正しくありません");
+        Check.Equal("16", At(20, 5.02).RateText, "リセット直後の表示が正しくありません");
+        Check.True(At(20, 5.02).ToolTip.Contains("5時間枠はリセットまで持つ見込み"), "リセット直後の詳細が正しくありません");
         return Task.CompletedTask;
     }
 
@@ -333,21 +337,22 @@ internal static class UsagePaceTests
         foreach (var pace in new[] { null, Pace(10, ratio: 0.15), Pace(90, ratio: 0.15) })
         {
             var fast = Speed(gpt, RecommendationTargetKey.GPT, pace)!;
-            Check.Equal(("50", new SpeedReadout("週次平均", "6.7", "%/日"), new SpeedReadout("残り", "1.0", "時間"), true),
+            Check.Equal(("50", new SpeedReadout("週次平均", "6.7", "%/日"), new SpeedReadout("週次切れ", "なし"), true),
                 (fast.RateText, fast.Sub, fast.Range, fast.HasUsage), "使用中の表示が正しくありません");
             Check.True(fast.ToolTip.Contains("1時間あたり平均50%（使いすぎ）") && fast.ToolTip.Contains("目安は1時間あたり20%") &&
                 fast.ToolTip.Contains("約1.0時間で5時間枠がなくなる") && fast.ToolTip.Contains("1日平均6.7%使用") && fast.ToolTip.Contains("残り4.0日で使い切るなら1日約20%"),
                 $"詳細が正しくありません: {fast.ToolTip}");
         }
 
-        // 5時間枠より週次枠が先に尽きる場合は、週次枠の時間を示す (50%/h × 0.15 = 7.5%/h で残り3%)
+        // 5時間枠より週次枠が先に尽きる場合は、詳細で知らせる (50%/h × 0.15 = 7.5%/h で残り3%)
         gpt.SecondaryLimit!.RemainingPercent = 3;
         var weekly = Speed(gpt, RecommendationTargetKey.GPT, Pace(60, ratio: 0.15))!;
-        Check.Equal(new SpeedReadout("残り", "25", "分"), weekly.Range, "先に尽きる週次枠の時間になっていません");
-        Check.True(weekly.ToolTip.Contains("週次枠がなくなる"), $"先に尽きる枠が分かりません: {weekly.ToolTip}");
+        Check.True(weekly.ToolTip.Contains("約25分で週次枠がなくなる"), $"先に尽きる枠が分かりません: {weekly.ToolTip}");
 
         // 目安以下のペースなら、途中でなくならない
-        Check.Equal(new SpeedReadout("残り", "余裕"), Speed(Item(AiServiceType.Claude, 70, 80, hoursLeft: 3), RecommendationTargetKey.Claude, null)!.Range,
+        Check.True(Speed(Item(AiServiceType.Claude, 70, 80, hoursLeft: 3), RecommendationTargetKey.Claude, null)!.ToolTip.Contains("5時間枠はリセットまで持つ見込み"),
+            "リセットまで持つ5時間枠に残り時間を案内しています");
+        Check.Equal(new SpeedReadout("残り", "余裕"), Speed(Item(AiServiceType.Grok, 80, 0, hoursLeft: 96), RecommendationTargetKey.Grok, null)!.Range,
             "リセットまで持つAIに残り時間を表示しています");
 
         // 5時間枠のないAIは1日あたりで示す。3日で60%使った → 20%/日、残り40%はあと2日。使い切る目安は40%÷4日
@@ -362,26 +367,114 @@ internal static class UsagePaceTests
         return Task.CompletedTask;
     }
 
+    private static Task PaceMeterWarnsWeeklyOveruse()
+    {
+        UsageSpeed At(double weekly, double elapsedDays, double fiveHour = 33, double hoursLeft = 1.06, UsagePaceProfile? pace = null) =>
+            Speed(Item(AiServiceType.GPT, fiveHour, weekly, hoursLeft, 7 - elapsedDays), RecommendationTargetKey.GPT, pace)!;
+
+        // 1.16日で24%使った → 21%/日。5時間枠は持っても、週次枠は残り76% ÷ 20.7 = 3.7日でなくなる (リセットは5.8日後)
+        foreach (var pace in new[] { null, Pace(17, ratio: 0.15) })
+        {
+            var fast = At(76, 1.16, pace: pace);
+            Check.Equal((new SpeedReadout("週次平均", "21", "%/日", PaceLevel.Fast), new SpeedReadout("週次切れ", "3.7", "日後", PaceLevel.Fast)), (fast.Sub, fast.Range),
+                "週次枠が持たないペースなのに知らせていません");
+            Check.True(fast.ToolTip.Contains("週次枠は今の平均ペースだと約3.7日後になくなり") && fast.ToolTip.Contains("1日平均21%使用（やや速い。目安は14%）") &&
+                !fast.ToolTip.Contains("週次枠は今の平均ペースなら、リセットまで持つ"), $"詳細が正しくありません: {fast.ToolTip}");
+        }
+
+        // 色が付く境目は、メーターと同じ目安 (14.3%/日)
+        Check.Equal((PaceLevel.Comfortable, "なし"), (At(72, 2).Sub.Level, At(72, 2).Range.Value), "14%/日を使いすぎと示しています");
+        Check.Equal((PaceLevel.Fast, "日後"), (At(71, 2).Sub.Level, At(71, 2).Range.Unit), "14.5%/日を目安以下と示しています");
+        // 使い始めは1日分とみなすため、色と右側の表示が食い違わない
+        Check.Equal((PaceLevel.Comfortable, "なし"), (At(87, 0.1).Sub.Level, At(87, 0.1).Range.Value), "使い始めの13%で週次切れを示しています");
+        // 使わずにいれば平均が下がり、元の表示に戻る
+        Check.Equal((PaceLevel.Comfortable, "なし"), (At(76, 1.7).Sub.Level, At(76, 1.7).Range.Value), "平均が目安まで下がっても元に戻りません");
+
+        // 残り1日を切ったら時間で示す。3日で90%使った → 30%/日、残り10%は8時間
+        Check.Equal(new SpeedReadout("週次切れ", "8.0", "時間後", PaceLevel.Excessive), At(10, 3).Range, "1日未満を時間で示していません");
+        // 週次枠のリセット日時が不明なら、持つとも持たないとも判定しない
+        var item = Item(AiServiceType.GPT, 33, 76, 1.06);
+        item.SecondaryLimit!.ResetAt = null;
+        var unknown = Speed(item, RecommendationTargetKey.GPT, null)!;
+        Check.Equal((PaceLevel.Comfortable, new SpeedReadout("週次切れ", "--")), (unknown.Sub.Level, unknown.Range), "リセット日時が不明なのに週次切れを判定しています");
+        return Task.CompletedTask;
+    }
+
+    private static Task WeeklyColorFollowsDaysLeft()
+    {
+        // リセットまでの日数ごとの、白でいられる残量・黄になる残量・黄のままの残量・赤になる残量
+        foreach (var (daysLeft, white, yellow, stillYellow, red) in new[]
+        {
+            (6d, 86d, 85d, 76d, 74d), (4d, 58d, 57d, 41d, 39d), (2d, 29d, 28d, 17d, 16d), (1d, 15d, 14d, 8d, 7d)
+        })
+        foreach (var (weekly, expected) in new[]
+        {
+            (white, PaceLevel.Comfortable), (yellow, PaceLevel.Fast), (stillYellow, PaceLevel.Fast), (red, PaceLevel.Excessive)
+        })
+        {
+            var speed = Speed(Item(AiServiceType.GPT, 80, weekly, daysLeft: daysLeft), RecommendationTargetKey.GPT, null)!;
+            Check.Equal((expected, expected), (speed.Sub.Level, speed.Range.Level), $"残り{daysLeft}日・週次{weekly}%の色が正しくありません");
+            Check.Equal(expected == PaceLevel.Comfortable, speed.Range.Value == "なし", $"残り{daysLeft}日・週次{weekly}%の色と右側の表示が食い違っています");
+        }
+        return Task.CompletedTask;
+    }
+
+    private static Task RangeIgnoresFiveHourWindow()
+    {
+        UsageSpeed At(double weekly, double elapsedDays, double fiveHour, double? hoursLeft, UsagePaceProfile? pace)
+        {
+            var item = Item(AiServiceType.GPT, fiveHour, weekly, daysLeft: 7 - elapsedDays);
+            item.PrimaryLimit.ResetAt = hoursLeft.HasValue ? Now.AddHours(hoursLeft.Value) : null;
+            item.PrimaryLimit.ResetTimeText = "";
+            return Speed(item, RecommendationTargetKey.GPT, pace)!;
+        }
+
+        // 5時間枠: ゆっくり使用中 → 使いすぎ → 使い切り → リセット待ち → リセット直後 (満タン、日時なし・あり)
+        (double Remaining, double? HoursLeft)[] fiveHourStates = [(70, 2), (50, 4), (0, 1), (0, -0.02), (100, null), (100, 5)];
+        foreach (var (weekly, elapsedDays, expected) in new[]
+        {
+            (71d, 1.4, new SpeedReadout("週次切れ", "3.4", "日後", PaceLevel.Fast)),
+            (80d, 3d, new SpeedReadout("週次切れ", "なし")),
+            (3d, 6.9, new SpeedReadout("週次切れ", "なし")),
+            (0d, 3d, new SpeedReadout("回復まで", "4.0", "日"))
+        })
+        foreach (var (remaining, hoursLeft) in fiveHourStates)
+        foreach (var pace in new[] { null, Pace(60, ratio: 0.15) })
+        {
+            Check.Equal(expected, At(weekly, elapsedDays, remaining, hoursLeft, pace).Range,
+                $"週次{weekly}%で、5時間枠が{remaining}% (リセットまで{hoursLeft}時間) の時に右側の表示が変わりました");
+        }
+
+        // カードから外した5時間枠の見込みは、詳細で確認できる
+        Check.True(At(71, 1.4, 50, 4, null).ToolTip.Contains("約1.0時間で5時間枠がなくなる"), "5時間枠がなくなる時間が詳細にありません");
+        Check.True(At(71, 1.4, 0, 1, null).ToolTip.Contains("5時間枠を使い切っています。回復まで約1.0時間です。"), "5時間枠が回復する時間が詳細にありません");
+        var reset = At(71, 1.4, 100, 5, null).ToolTip;
+        Check.True(reset.Contains("今回の5時間枠は、まだ使っていません") && reset.Contains("週次枠は今の平均ペースだと約3.4日後になくなり"), $"リセット直後の詳細が正しくありません: {reset}");
+        return Task.CompletedTask;
+    }
+
     private static Task PaceMeterHandlesMissingData()
     {
         // 記録の多いAIと、まだ記録のないAIで、右側の見出しが変わらない
         var labels = new[] { (AiServiceType.GPT, RecommendationTargetKey.GPT, Pace(60)), (AiServiceType.Claude, RecommendationTargetKey.Claude, null), (AiServiceType.Gemini, RecommendationTargetKey.AntigravityGemini, null) }
             .Select(x => Speed(Item(x.Item1, 93, 91), x.Item2, x.Item3)!.Range.Label).Distinct().ToArray();
-        Check.True(labels.SequenceEqual(["残り"]), $"AIによって右側の見出しが違います: {string.Join(", ", labels)}");
+        Check.True(labels.SequenceEqual(["週次切れ"]), $"AIによって右側の見出しが違います: {string.Join(", ", labels)}");
 
         var unused = Speed(Item(AiServiceType.GPT, 100, 80), RecommendationTargetKey.GPT, null)!;
-        Check.Equal(("0", 0d, false, new SpeedReadout("残り", "満タン")), (unused.RateText, unused.GaugeValue, unused.HasUsage, unused.Range), "未使用の枠の表示が正しくありません");
+        Check.Equal(("0", 0d, false, new SpeedReadout("週次切れ", "なし")), (unused.RateText, unused.GaugeValue, unused.HasUsage, unused.Range), "未使用の枠の表示が正しくありません");
+        // 「満タン」は、ほかに枠のないAIだけに示す
+        Check.Equal(new SpeedReadout("残り", "満タン"), Speed(Item(AiServiceType.Grok, 100, 0), RecommendationTargetKey.Grok, null)!.Range, "週次枠だけのAIの未使用の表示が正しくありません");
 
         // リセット日時が不明なら、経過時間が分からないためペースを出さない
         var gpt = Item(AiServiceType.GPT, 50, 80);
         gpt.PrimaryLimit.ResetAt = null;
         gpt.PrimaryLimit.ResetTimeText = "";
         var unknown = Speed(gpt, RecommendationTargetKey.GPT, null)!;
-        Check.Equal(("--", 0d, new SpeedReadout("残り", "--")), (unknown.RateText, unknown.GaugeValue, unknown.Range), "リセット日時が不明なAIの表示が正しくありません");
+        Check.Equal(("--", 0d, new SpeedReadout("週次切れ", "なし")), (unknown.RateText, unknown.GaugeValue, unknown.Range), "リセット日時が不明なAIの表示が正しくありません");
 
         gpt = Item(AiServiceType.GPT, 0, 80);
         var exhausted = Speed(gpt, RecommendationTargetKey.GPT, Pace(60))!;
-        Check.Equal(("100", new SpeedReadout("回復まで", "4.0", "時間")), (exhausted.RateText, exhausted.Range), "枯渇中の表示が正しくありません");
+        Check.Equal(("100", new SpeedReadout("週次切れ", "なし")), (exhausted.RateText, exhausted.Range), "枯渇中の表示が正しくありません");
         gpt.SecondaryLimit!.RemainingPercent = 0;
         Check.Equal(new SpeedReadout("回復まで", "4.0", "日"), Speed(gpt, RecommendationTargetKey.GPT, Pace(60))!.Range, "週次枠も枯渇した時に、5時間枠だけの回復時刻を示しています");
         gpt.CliInfo.IsSubscribed = false;

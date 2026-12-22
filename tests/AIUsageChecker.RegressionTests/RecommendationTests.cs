@@ -596,10 +596,25 @@ internal static class RecommendationTests
         UsageSpeedMeter.Apply(widest, paces, BaseNow);
         Check.Equal(("200", "100"), (widest.CardSpeed!.RateText, widest.CardSpeed.Sub.Value), "前提: ペースと週次平均が3桁になっていません");
         panel.Children.Add(new UsageCardView { DataContext = widest, Width = 154, Margin = new Thickness(2) });
+        // 週次枠がリセットまで持たないペースの表示 (黄: 日数、赤: 桁の多い時間)。数字の色と、文字が収まることを確認する
+        foreach (var (weekly, elapsedDays, expected) in new[]
+        {
+            (76d, 1.16, new SpeedReadout("週次切れ", "3.7", "日後", PaceLevel.Fast)),
+            (25d, 2.5, new SpeedReadout("週次切れ", "20", "時間後", PaceLevel.Excessive))
+        })
+        {
+            var overused = CreateFullSuite(80, 80, 80, 80, 80, 80, 80, 33, weekly, 80).Single(x => x.ServiceType == AiServiceType.GPT);
+            AiRecommendationService.EvaluateAndApply([overused], settings, BaseNow);
+            overused.PrimaryLimit.ResetAt = BaseNow.AddHours(1.06);
+            overused.SecondaryLimit!.ResetAt = BaseNow.AddDays(7 - elapsedDays);
+            UsageSpeedMeter.Apply(overused, paces, BaseNow);
+            Check.Equal(expected, overused.CardSpeed!.Range, "前提: 週次切れの表示になっていません");
+            panel.Children.Add(new UsageCardView { DataContext = overused, Width = 154, Margin = new Thickness(2) });
+        }
 
         panel.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-        panel.Measure(new Size(474, 360));
-        panel.Arrange(new Rect(0, 0, 474, 360));
+        panel.Measure(new Size(474, 540));
+        panel.Arrange(new Rect(0, 0, 474, 540));
         panel.UpdateLayout();
         panel.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
         panel.UpdateLayout();
@@ -639,6 +654,15 @@ internal static class RecommendationTests
                 if (speedMeter.Visibility != Visibility.Visible) continue;
                 var texts = DetailViewChecks.Descendants<TextBlock>((ContentPresenter)card.FindName(name)).ToArray();
                 Check.Equal(2, texts.Length, $"{item.DisplayName}: 計器盤の{name}に見出しと値がありません");
+                // 週次枠がリセットまで持たない時だけ、左右の数字に同じ色が付く
+                var valueColor = ((SolidColorBrush)texts[1].Inlines.OfType<Run>().First().Foreground).Color;
+                var expectedColor = (name == "SpeedSub" ? item.CardSpeed!.Sub : item.CardSpeed!.Range).Level switch
+                {
+                    PaceLevel.Excessive => Color.FromRgb(0xF8, 0x71, 0x71),
+                    PaceLevel.Fast => Color.FromRgb(0xFB, 0xBF, 0x24),
+                    _ => Color.FromRgb(0xF3, 0xF4, 0xF6)
+                };
+                Check.Equal(expectedColor, valueColor, $"{item.DisplayName}: 計器盤の{name}の色が正しくありません");
                 foreach (var text in texts)
                 {
                     // 桁の多い値は縮めて収めるため、縮小後の幅で比べる。読めないほど小さくなってもいけない。
@@ -681,7 +705,7 @@ internal static class RecommendationTests
         Check.Equal(new Thickness(0), ((StackPanel)offCard.FindName("SecondaryLimitTextColumn")).Margin, "おすすめモードOFF時に本文(下段)が従来位置へ戻りません");
         Check.Equal(new Thickness(0, 0, 2, 0), ((StackPanel)offCard.FindName("SingleLimitTextColumn")).Margin, "おすすめモードOFF時に本文(単一)が従来位置へ戻りません");
 
-        SaveImage(panel, 474, 360, "cards-recommendation-planA.png");
+        SaveImage(panel, 474, 540, "cards-recommendation-planA.png");
 
         // 2. 設定ポップアップの描画検証
         var settingsVm = new RecommendationSettingsViewModel(settings, () => { });
