@@ -632,6 +632,7 @@ internal static class CliUpdateNotificationTests
         public RelayCommand ShowCliUpdateNotificationCommand { get; }
         public System.Collections.ObjectModel.ObservableCollection<AiUsageItem> Items { get; } =
             InitialCatalogFactory.CreateInitialServices(["GPT/Codex", "Antigravity", "Grok", "Claude", "Copilot"]);
+        public IEnumerable<AiUsageItem> DockedItems => Items.Take(MainViewModel.DockedItemCount);
         public bool IsStartupLoading { get => _isStartupLoading; set => SetProperty(ref _isStartupLoading, value); }
         public bool IsDetailOpen { get => _isDetailOpen; set => SetProperty(ref _isDetailOpen, value); }
         public bool IsDocked => false;

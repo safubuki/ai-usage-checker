@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -26,8 +27,12 @@ public class MainViewModel : ViewModelBase
     private readonly DispatcherTimer _autoRefreshTimer;
     private readonly AiStartSignalListener _startSignalListener;
 
+    /// <summary>サイド表示に載せる上段カードの最大件数</summary>
+    public const int DockedItemCount = 3;
+
     private AppSettings _settings;
     private ObservableCollection<AiUsageItem> _items = new();
+    private readonly ObservableCollection<AiUsageItem> _dockedItems = new();
     private AiUsageItem? _selectedItem;
     private bool _isDetailOpen;
     private bool _isAlwaysOnTop = true;
@@ -53,7 +58,38 @@ public class MainViewModel : ViewModelBase
     public ObservableCollection<AiUsageItem> Items
     {
         get => _items;
-        set => SetProperty(ref _items, value);
+        set
+        {
+            if (ReferenceEquals(_items, value)) return;
+            _items.CollectionChanged -= Items_CollectionChanged;
+            if (SetProperty(ref _items, value))
+            {
+                _items.CollectionChanged += Items_CollectionChanged;
+                SyncDockedItems();
+            }
+        }
+    }
+
+    /// <summary>メイン画面の上段に並ぶ主要3件。ドラッグやボタンで並べ替えると自動追従する。</summary>
+    public ObservableCollection<AiUsageItem> DockedItems => _dockedItems;
+
+    private void Items_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        SyncDockedItems(_items, _dockedItems);
+    }
+
+    private void SyncDockedItems() => SyncDockedItems(_items, _dockedItems);
+
+    internal static void SyncDockedItems(IEnumerable<AiUsageItem> source, ObservableCollection<AiUsageItem> target)
+    {
+        var desired = source.Take(DockedItemCount).ToList();
+        if (target.SequenceEqual(desired)) return;
+
+        target.Clear();
+        foreach (var item in desired)
+        {
+            target.Add(item);
+        }
     }
 
     public AiUsageItem? SelectedItem

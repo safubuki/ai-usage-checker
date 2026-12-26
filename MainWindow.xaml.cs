@@ -49,6 +49,9 @@ public partial class MainWindow : Window
     // カードの高さ (メーターあり174 / なし122) の2段分の差。MainWindow.xaml と UsageCardView.xaml の寸法に合わせる。
     private const double WindowHeightWithMeter = 406;
     private const double CompactWindowHeight = 302;
+    // サイド表示バーの寸法 (MainWindow.xaml の DockedWidgetBorder に合わせる)
+    internal const double DockedWindowWidth = 40;
+    internal const double DockedWindowHeight = 146;
     private double NormalWindowHeight => _viewModel.IsSpeedMeterEnabled ? WindowHeightWithMeter : CompactWindowHeight;
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -105,18 +108,18 @@ public partial class MainWindow : Window
                 _normalLeft = this.Left;
                 _normalTop = this.Top;
 
-                this.Width = 42;
-                this.Height = 140;
-                this.Left = workArea.Right - 42;
+                this.Width = DockedWindowWidth;
+                this.Height = DockedWindowHeight;
+                this.Left = workArea.Right - DockedWindowWidth;
 
                 double savedTop = _viewModel.Settings.DockedTop;
-                if (savedTop > 0 && savedTop <= workArea.Bottom - 140)
+                if (savedTop >= 0)
                 {
-                    this.Top = savedTop;
+                    this.Top = Math.Clamp(savedTop, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - DockedWindowHeight));
                 }
                 else
                 {
-                    this.Top = Math.Max(workArea.Top, workArea.Height / 2 - 70);
+                    this.Top = Math.Max(workArea.Top, workArea.Top + (workArea.Height - DockedWindowHeight) / 2);
                 }
             }
             else

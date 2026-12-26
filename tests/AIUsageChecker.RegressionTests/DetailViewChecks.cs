@@ -54,7 +54,7 @@ internal static class DetailViewChecks
         }) { IsBackground = true, Name = "DetailViewChecks" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        if (!thread.Join(TimeSpan.FromSeconds(10)))
+        if (!thread.Join(TimeSpan.FromSeconds(25)))
             throw new TimeoutException("詳細画面の配置検証が完了しませんでした。");
         if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
@@ -210,6 +210,7 @@ internal static class DetailViewChecks
         CliUpdateNotificationTests.RunOnStaThread();
         ResetTimeTests.RunOnStaThread();
         RecommendationTests.RunOnStaThread();
+        DockedSideViewTests.RunOnStaThread();
         Check.True(Application.Current?.Windows.Count == 0,
             "カード操作の検証で実アプリのウィンドウを起動しないでください");
     }

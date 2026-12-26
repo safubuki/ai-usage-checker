@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using AIUsageChecker.ViewModels;
 
 namespace AIUsageChecker.Models;
@@ -51,6 +52,7 @@ public class AiUsageItem : ViewModelBase
 
     public AiUsageItem()
     {
+        _cliInfo.PropertyChanged += CliInfo_PropertyChanged;
         _limitGroups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasLimitGroups));
         _usageBreakdown.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasUsageBreakdown));
         _resetCredits.CollectionChanged += (_, _) =>
@@ -191,7 +193,10 @@ public class AiUsageItem : ViewModelBase
     public string DisplayName
     {
         get => _displayName;
-        set => SetProperty(ref _displayName, value);
+        set
+        {
+            if (SetProperty(ref _displayName, value)) OnPropertyChanged(nameof(DockedToolTipText));
+        }
     }
 
     public string SubTitle
@@ -216,7 +221,21 @@ public class AiUsageItem : ViewModelBase
         get => _cliInfo;
         set
         {
-            if (SetProperty(ref _cliInfo, value)) NotifyEmptyFlagsChanged();
+            if (ReferenceEquals(_cliInfo, value)) return;
+            _cliInfo.PropertyChanged -= CliInfo_PropertyChanged;
+            if (SetProperty(ref _cliInfo, value))
+            {
+                _cliInfo.PropertyChanged += CliInfo_PropertyChanged;
+                NotifyEmptyFlagsChanged();
+            }
+        }
+    }
+
+    private void CliInfo_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(CliInfo.IsLoggedIn) or nameof(CliInfo.IsSubscribed) or nameof(CliInfo.HasUsageError))
+        {
+            NotifyEmptyFlagsChanged();
         }
     }
 
@@ -410,11 +429,93 @@ public class AiUsageItem : ViewModelBase
     /// <summary>表示中の枠のいずれかが完全に 0% か（給油警告灯の点灯判定用）</summary>
     public bool IsAnyCardLimitEmpty => IsCardPrimaryEmpty || IsCardSecondaryEmpty;
 
+    /// <summary>
+    /// サイド表示（縮小ドック）で円グラフとして表示する直近の制限枠。
+    /// 5時間制限がある場合は5時間制限を優先し、ない場合は週次制限（いずれもなければ主制限）を返す。
+    /// </summary>
+    public UsageLimitInfo DockedLimit
+    {
+        get
+        {
+            var primary = CardPrimaryLimit;
+            var secondary = CardSecondaryLimit;
+            if (primary.Title.Contains("5時間")) return primary;
+            if (secondary != null && secondary.Title.Contains("5時間")) return secondary;
+            if (primary.Title.Contains("週次")) return primary;
+            if (secondary != null && secondary.Title.Contains("週次")) return secondary;
+            return primary;
+        }
+    }
+
+    /// <summary>サイド表示で残量を表示できる有効な値があるか（未契約・未ログイン・取得前/エラーの "--" ではないか）</summary>
+    public bool IsDockedLimitAvailable =>
+        IsDataLoaded && CliInfo.IsLoggedIn && !string.Equals(DockedLimit.CustomDisplayPercentText, "--", StringComparison.Ordinal);
+
+    /// <summary>サイド表示の対象枠が完全に 0% の枯渇（EMPTY）状態か</summary>
+    public bool IsDockedLimitEmpty =>
+        IsDataLoaded && CliInfo.IsSubscribed && CliInfo.IsLoggedIn && DockedLimit.IsEmpty;
+
+    /// <summary>
+    /// サイド表示の1行残量テキストに添える1文字種別。
+    /// 5時間制限は既定のため省略し、週次・月次へのフォールバック時や外部枠表示時のみ表示する。
+    /// </summary>
+    public string DockedLimitPrefix
+    {
+        get
+        {
+            if (!IsDockedLimitAvailable) return "";
+            if (EffectiveCardMode == AntigravityCardMode.External) return "外";
+            if (DockedLimit.Title.Contains("5時間")) return "";
+            if (DockedLimit.Title.Contains("週次")) return "週";
+            if (ServiceType == AiServiceType.Copilot) return "月";
+            return "";
+        }
+    }
+
+    /// <summary>サイド表示で各サービスアイコンにマウスを重ねた時の詳細ツールチップ</summary>
+    public string DockedToolTipText
+    {
+        get
+        {
+            var title = EffectiveCardMode == AntigravityCardMode.External ? $"{DisplayName} (外部)" : DisplayName;
+            var lines = new List<string> { title };
+
+            static string FormatLine(UsageLimitInfo limit)
+            {
+                var reset = string.IsNullOrWhiteSpace(limit.ResetTimeText) ? "" : $" ({limit.ResetTimeText})";
+                return $"{limit.Title}: {limit.DisplayPercentString}{reset}";
+            }
+
+            var docked = DockedLimit;
+            lines.Add(FormatLine(docked));
+
+            var other = ReferenceEquals(docked, CardPrimaryLimit) ? CardSecondaryLimit : CardPrimaryLimit;
+            if (other != null)
+            {
+                lines.Add(FormatLine(other));
+            }
+
+            lines.Add("");
+            lines.Add("クリックで通常復帰 / 上下ドラッグで移動");
+            return string.Join("\n", lines);
+        }
+    }
+
     private void NotifyEmptyFlagsChanged()
     {
         OnPropertyChanged(nameof(IsCardPrimaryEmpty));
         OnPropertyChanged(nameof(IsCardSecondaryEmpty));
         OnPropertyChanged(nameof(IsAnyCardLimitEmpty));
+        NotifyDockedStateChanged();
+    }
+
+    private void NotifyDockedStateChanged()
+    {
+        OnPropertyChanged(nameof(DockedLimit));
+        OnPropertyChanged(nameof(IsDockedLimitAvailable));
+        OnPropertyChanged(nameof(IsDockedLimitEmpty));
+        OnPropertyChanged(nameof(DockedLimitPrefix));
+        OnPropertyChanged(nameof(DockedToolTipText));
     }
 
     private void NotifyCardLimitsChanged()

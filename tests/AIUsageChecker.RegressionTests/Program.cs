@@ -12,6 +12,7 @@ var tests = UsageFetcherRecoveryTests.GetCases().Concat(GrokQuotaClientTests.Get
     .Concat(RecommendationTests.GetCases())
     .Concat(UsagePaceTests.GetCases())
     .Concat(PlanWindowTests.GetCases())
+    .Concat(DockedSideViewTests.GetCases())
     .Append(new TestCase("詳細画面とカードドラッグの操作・配置", () =>
     {
         DetailViewChecks.Run();
@@ -22,7 +23,7 @@ foreach (var test in tests)
 {
     try
     {
-        await test.Run().WaitAsync(TimeSpan.FromSeconds(15));
+        await test.Run().WaitAsync(TimeSpan.FromSeconds(30));
         Console.WriteLine($"成功: {test.Name}");
     }
     catch (Exception ex)

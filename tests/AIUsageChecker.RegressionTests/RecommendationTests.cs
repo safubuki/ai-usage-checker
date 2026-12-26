@@ -588,13 +588,13 @@ internal static class RecommendationTests
         {
             panel.Children.Add(new UsageCardView { DataContext = item, Width = 154, Margin = new Thickness(2) });
         }
-        // 計器盤の桁が最も多くなる状態 (30分で使い切った200%/hと、週次平均100%/日) でも文字が収まること
-        var widest = CreateFullSuite(80, 80, 80, 80, 80, 80, 80, 0, 0, 80).Single(x => x.ServiceType == AiServiceType.GPT);
+        // 計器盤の桁が最も多くなる状態 (30分で99.6%使った199%/hと、週次平均100%/日) でも文字が収まること
+        var widest = CreateFullSuite(80, 80, 80, 80, 80, 80, 80, 0.4, 0.4, 80).Single(x => x.ServiceType == AiServiceType.GPT);
         AiRecommendationService.EvaluateAndApply([widest], settings, BaseNow);
         widest.PrimaryLimit.ResetAt = BaseNow.AddHours(4.5);
         widest.SecondaryLimit!.ResetAt = BaseNow.AddDays(6.5);
         UsageSpeedMeter.Apply(widest, paces, BaseNow);
-        Check.Equal(("200", "100"), (widest.CardSpeed!.RateText, widest.CardSpeed.Sub.Value), "前提: ペースと週次平均が3桁になっていません");
+        Check.Equal(("199", "100"), (widest.CardSpeed!.RateText, widest.CardSpeed.Sub.Value), "前提: ペースと週次平均が3桁になっていません");
         panel.Children.Add(new UsageCardView { DataContext = widest, Width = 154, Margin = new Thickness(2) });
         // 週次枠がリセットまで持たないペースの表示 (黄: 日数、赤: 桁の多い時間)。数字の色と、文字が収まることを確認する
         foreach (var (weekly, elapsedDays, expected) in new[]
@@ -871,6 +871,19 @@ internal static class RecommendationTests
         Check.Equal("EMPTY", ((TextBlock)cards[3].FindName("SecondaryLimitPercentText")).Text, "Antigravity 週次 0%がEMPTYになっていません");
         Check.Equal(Visibility.Visible, ((TextBlock)cards[3].FindName("SecondaryEmptyBadgeText")).Visibility, "Antigravity 週次 0%の小丸内にEが出ていません");
         AssertFuelWarning(cards[3], expectedWarning: true, "Antigravity 両方 0%");
+
+        // EMPTY の4カードはすべてペースメーターを針0・--・停止中に止めていること
+        foreach (int idx in new[] { 0, 1, 2, 3 })
+        {
+            var card = cards[idx];
+            var item = (AiUsageItem)card.DataContext;
+            var gauge = (SpeedGauge)card.FindName("SpeedGauge");
+            var rateText = new TextRange(((TextBlock)card.FindName("SpeedRateText")).ContentStart,
+                ((TextBlock)card.FindName("SpeedRateText")).ContentEnd).Text;
+            var windowText = ((TextBlock)card.FindName("SpeedWindowText")).Text;
+            Check.Equal((0d, "--", "停止中"), (gauge.Speed, rateText, windowText),
+                $"{item.DisplayName}: EMPTYカードでペースメーターが停止していません");
+        }
 
         // 5. 未契約 0% (Copilot Free): EMPTY にしない・給油警告灯も点灯しない
         Check.Equal("0%", ((TextBlock)cards[4].FindName("SingleLimitPercentText")).Text, "未契約の0%がEMPTYになってしまいました");

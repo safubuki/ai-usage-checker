@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:views="clr-namespace:AIUsageChecker.Views"
+        xmlns:controls="clr-namespace:AIUsageChecker.Controls"
         xmlns:converters="clr-namespace:AIUsageChecker.Converters"
         mc:Ignorable="d" 
         Title="Turtle AI Usage Checker" 
@@ -700,15 +701,15 @@
             </Grid>
         </Border>
 
-        <!-- サイド表示モード (画面端の極小バー: 上下ドラッグ移動可能) -->
+        <!-- サイド表示モード (画面端のスリムバー: 上段主要3件の直近残量を円グラフ＋アイコンでコンパクト表示、上下ドラッグ移動可能) -->
         <Border x:Name="DockedWidgetBorder"
-                Width="42" Height="140"
+                Width="40" Height="146"
                 HorizontalAlignment="Right" VerticalAlignment="Center"
-                Background="#161B19" 
-                BorderBrush="#10B981" 
-                BorderThickness="2" 
-                CornerRadius="8,0,0,8" 
-                Padding="4"
+                Background="#161B19"
+                BorderBrush="#10B981"
+                BorderThickness="1.5,1.5,0,1.5"
+                CornerRadius="8,0,0,8"
+                Padding="1.5,3"
                 Cursor="SizeNS"
                 MouseLeftButtonDown="DockedBorder_MouseLeftButtonDown"
                 MouseMove="DockedBorder_MouseMove"
@@ -716,28 +717,114 @@
                 ToolTip="クリックで通常復帰 / 上下ドラッグで移動"
                 Visibility="{Binding IsDocked, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Border.Effect>
-                <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.5" Color="#000000"/>
+                <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.45" Color="#000000"/>
             </Border.Effect>
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                <Border Width="18" Height="18" CornerRadius="9" Margin="0,0,0,6" HorizontalAlignment="Center"
-                        BorderBrush="#10B981" BorderThickness="0.8" SnapsToDevicePixels="True">
-                    <Border.Clip>
-                        <EllipseGeometry Center="9,9" RadiusX="8.5" RadiusY="8.5"/>
-                    </Border.Clip>
-                    <Image Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality">
-                        <Image.Source>
-                            <BitmapImage UriSource="assets/icon-images.png" DecodePixelWidth="36" CacheOption="OnLoad"/>
-                        </Image.Source>
-                    </Image>
-                </Border>
-                <TextBlock Text="A" FontSize="11" FontWeight="Bold" Foreground="#F3F4F6" HorizontalAlignment="Center"/>
-                <TextBlock Text="I" FontSize="11" FontWeight="Bold" Foreground="#F3F4F6" HorizontalAlignment="Center"/>
-                <TextBlock Text="•" FontSize="11" Foreground="#10B981" HorizontalAlignment="Center" Margin="0,2"/>
-                <TextBlock Text="U" FontSize="10" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
-                <TextBlock Text="S" FontSize="10" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
-                <TextBlock Text="G" FontSize="10" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
-                <TextBlock Text="⇅" FontSize="10" Foreground="#10B981" HorizontalAlignment="Center" Margin="0,4,0,0" Opacity="0.8"/>
-            </StackPanel>
+
+            <!-- メイン上段3件の直近残量リング (5時間制限優先、なければ週次制限) -->
+            <ItemsControl x:Name="DockedItemsControl"
+                          ItemsSource="{Binding DockedItems}"
+                          VerticalAlignment="Center"
+                          HorizontalAlignment="Stretch"
+                          Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border x:Name="DockedItemSurface"
+                                CornerRadius="5"
+                                Padding="1,1"
+                                Margin="0,0.5"
+                                BorderThickness="1"
+                                ToolTip="{Binding DockedToolTipText}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="BorderBrush" Value="Transparent"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsFiveHourExhausted}" Value="True">
+                                            <Setter Property="Background" Value="#2D2513"/>
+                                            <Setter Property="BorderBrush" Value="#CA8A04"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsWeeklyExhausted}" Value="True">
+                                            <Setter Property="Background" Value="#3A1A1F"/>
+                                            <Setter Property="BorderBrush" Value="#B91C1C"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel HorizontalAlignment="Center">
+                                <Grid Width="28" Height="28" HorizontalAlignment="Center">
+                                    <controls:CircularProgressBar x:Name="DockedLimitRing"
+                                                                  Percentage="{Binding DockedLimit.RemainingPercent}"
+                                                                  ProgressBrush="{Binding DockedLimit.RemainingPercent, Converter={StaticResource RemainingToBrushConverter}}"
+                                                                  StrokeThickness="2.5">
+                                        <controls:CircularProgressBar.Style>
+                                            <Style TargetType="controls:CircularProgressBar">
+                                                <Setter Property="TrackBrush" Value="#384942"/>
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                            <Condition Binding="{Binding DockedLimit.IsEmpty}" Value="True"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="TrackBrush" Value="#78EF4444"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </controls:CircularProgressBar.Style>
+                                    </controls:CircularProgressBar>
+                                    <ContentPresenter x:Name="DockedServiceLogo"
+                                                      Content="{Binding}"
+                                                      ContentTemplate="{StaticResource ServiceLogoTemplate}"
+                                                      Width="14" Height="14"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"
+                                                      IsHitTestVisible="False">
+                                        <ContentPresenter.Style>
+                                            <Style TargetType="ContentPresenter">
+                                                <Setter Property="Opacity" Value="1.0"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsDockedLimitAvailable}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.42"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ContentPresenter.Style>
+                                    </ContentPresenter>
+                                </Grid>
+                                <Viewbox StretchDirection="DownOnly" MaxWidth="32" HorizontalAlignment="Center" Margin="0,2,0,0">
+                                    <TextBlock x:Name="DockedPercentText"
+                                               FontFamily="Bahnschrift, Segoe UI"
+                                               FontSize="9"
+                                               FontWeight="Bold"
+                                               LineHeight="9.5"
+                                               LineStackingStrategy="BlockLineHeight"
+                                               HorizontalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#F3F4F6"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsDockedLimitAvailable}" Value="False">
+                                                        <Setter Property="Foreground" Value="#6B7280"/>
+                                                    </DataTrigger>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding IsDataLoaded}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsSubscribed}" Value="True"/>
+                                                            <Condition Binding="{Binding CliInfo.IsLoggedIn}" Value="True"/>
+                                                            <Condition Binding="{Binding DockedLimit.IsEmpty}" Value="True"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Foreground" Value="#F87171"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style><Run Text="{Binding DockedLimitPrefix, Mode=OneWay}" FontSize="7" FontWeight="SemiBold" Foreground="#8BA39A"/><Run Text="{Binding DockedLimit.DisplayPercentString, Mode=OneWay}"/></TextBlock>
+                                </Viewbox>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </Border>
     </Grid>
 </Window>

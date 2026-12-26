@@ -50,18 +50,28 @@ internal static class UsageSpeedMeter
         // リセット時刻を過ぎて次の取得を待つ間は、枠の終わりまで経過したとみなす。
         if (hoursLeft == null && target.FiveHourLimit?.ResetAt <= now) hoursLeft = 0;
 
+        bool isFiveHourEmpty = fiveHour is <= 0;
+        bool isLongTermEmpty = longTerm is <= 0;
+        bool isExhausted = isFiveHourEmpty || isLongTermEmpty;
+
         double used = 100.0 - (fiveHour ?? longTerm ?? 100.0);
         double targetRate = 100.0 / (isFiveHour ? FiveHourWindow : target.CycleDays);
-        double? longRate = longTerm.HasValue
+        // 枯渇中は時間経過だけで平均値が下がり続けて誤認を招くため、ペースの計算・点灯を止める。
+        double? longRate = longTerm.HasValue && !isLongTermEmpty
             ? AverageRate(100.0 - longTerm.Value, target.CycleDays, daysLeft, MinElapsedDays)
             : null;
-        double? rate = isFiveHour ? AverageRate(used, FiveHourWindow, hoursLeft, MinElapsedHours) : longRate;
+        double? rate = isExhausted ? null
+            : isFiveHour ? AverageRate(used, FiveHourWindow, hoursLeft, MinElapsedHours) : longRate;
         double ratio = (rate ?? 0) / targetRate;
         double longTargetRate = 100.0 / target.CycleDays;
         var longLevel = GetLongTermLevel(longTerm ?? 100.0, longRate, longTargetRate, daysLeft);
 
         var lines = new List<string>();
-        if (rate == null)
+        if (isExhausted)
+        {
+            lines.Add("残量が 0%（EMPTY）のため、使用ペースの表示を停止しています。");
+        }
+        else if (rate == null)
         {
             lines.Add("リセット日時が分からないため、ペースを計算できません。");
         }
@@ -74,13 +84,15 @@ internal static class UsageSpeedMeter
             lines.Add($"使用ペース: {perUnit}あたり平均{FormatRate(rate.Value)}%（{GetLevelText(UsageGaugeScale.ToLevel(ratio))}）");
             lines.Add($"今回の{label}で使った{used:F0}%を、経過時間で割った値です。使わずにいると少しずつ下がります。");
         }
-        lines.Add($"▼の目安は{perUnit}あたり{FormatRate(targetRate)}%。これ以下なら、リセット前に{label}を使い切りません。");
+        if (!isExhausted)
+        {
+            lines.Add($"▼の目安は{perUnit}あたり{FormatRate(targetRate)}%。これ以下なら、リセット前に{label}を使い切りません。");
+        }
 
         SpeedReadout range;
-        if (fiveHour is <= 0 || longTerm is <= 0)
+        if (isExhausted)
         {
             // 両方枯渇していれば、使えるようになるのは遅い方の週次・月次枠が回復した時。
-            bool isLongTermEmpty = longTerm is <= 0;
             var recovery = AiRecommendationService.ResolveHoursRemaining(isLongTermEmpty ? target.LongTermLimit : target.FiveHourLimit, now);
             range = recovery.HasValue ? CreateDuration("回復まで", recovery.Value) : new("回復待ち", "枯渇");
             lines.Add($"{(isLongTermEmpty ? longLabel : "5時間枠")}を使い切っています。{(recovery.HasValue ? $"回復まで約{range.Value}{range.Unit}です。" : "")}");
@@ -118,16 +130,25 @@ internal static class UsageSpeedMeter
         var sub = SpeedReadout.Empty;
         if (longTerm.HasValue)
         {
-            // リセットまで1日未満なら、残りをその日のうちに使い切る量とする。
-            string budget = daysLeft.HasValue ? FormatRate(longTerm.Value / Math.Max(1.0, daysLeft.Value)) : UnknownValue;
-            string average = longRate.HasValue ? FormatRate(longRate.Value) : UnknownValue;
-            sub = isFiveHour ? new($"{longLabel[..2]}平均", average, "%/日", longLevel) : new("1日目安", budget, "%/日");
-            if (isFiveHour && longRate.HasValue) lines.Add($"{longLabel}: 今回のリセットから1日平均{average}%使用（{GetLevelText(longLevel)}。目安は{FormatRate(longTargetRate)}%）");
-            if (longTerm > 0 && daysLeft >= 1.0) lines.Add($"{longLabel}を残り{daysLeft.Value:F1}日で使い切るなら1日約{budget}%");
+            if (isLongTermEmpty)
+            {
+                sub = isFiveHour ? new($"{longLabel[..2]}平均", UnknownValue) : new("1日目安", UnknownValue);
+            }
+            else
+            {
+                // リセットまで1日未満なら、残りをその日のうちに使い切る量とする。
+                string budget = daysLeft.HasValue ? FormatRate(longTerm.Value / Math.Max(1.0, daysLeft.Value)) : UnknownValue;
+                string average = longRate.HasValue ? FormatRate(longRate.Value) : UnknownValue;
+                sub = isFiveHour ? new($"{longLabel[..2]}平均", average, "%/日", longLevel) : new("1日目安", budget, "%/日");
+                if (isFiveHour && longRate.HasValue) lines.Add($"{longLabel}: 今回のリセットから1日平均{average}%使用（{GetLevelText(longLevel)}。目安は{FormatRate(longTargetRate)}%）");
+                if (longTerm > 0 && daysLeft >= 1.0) lines.Add($"{longLabel}を残り{daysLeft.Value:F1}日で使い切るなら1日約{budget}%");
+            }
         }
 
-        return new UsageSpeed(ratio, rate.HasValue ? FormatRate(rate.Value) : UnknownValue, isFiveHour ? "%/h" : "%/日",
-            label, sub, range, string.Join("\n", lines));
+        string rateText = rate.HasValue ? FormatRate(rate.Value) : UnknownValue;
+        string rateUnit = isExhausted ? "" : isFiveHour ? "%/h" : "%/日";
+        string windowLabel = isExhausted ? "停止中" : label;
+        return new UsageSpeed(ratio, rateText, rateUnit, windowLabel, sub, range, string.Join("\n", lines));
     }
 
     /// <summary>枠が始まってからの平均ペース。使った量とリセット日時だけで求まる。リセット日時が不明なら null</summary>

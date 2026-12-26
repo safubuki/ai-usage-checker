@@ -34,6 +34,7 @@ internal static class UsagePaceTests
         yield return new("ペースメーター: 週次枠は残り日数の半分以下しか持たない時に赤くし、週の後半でも知らせる", WeeklyColorFollowsDaysLeft);
         yield return new("ペースメーター: 5時間枠を使っても、使い切っても、リセットされても右側は週次枠のまま", RangeIgnoresFiveHourWindow);
         yield return new("ペースメーター: 記録がなくても全AIで同じ形に示し、枯渇・日時不明・未契約を区別", PaceMeterHandlesMissingData);
+        yield return new("ペースメーター: 残量0%(EMPTY)時は針を0へ落としてペース表示を止め、時間経過で色が変わらない", PaceMeterStopsWhenFuelIsEmpty);
         yield return new("ペースメーター: 週次・月次枠は1日単位で示し、使い始めや日時不明でも誤解させない", SpeedMeterShowsDailyAverage);
         yield return new("ペースメーター: 表示した時に針が一度振り切ってから、今のペースで止まる", GaugeSweepsOnStartUp);
         yield return new("ペースメーター: Antigravityは表示中の枠に合わせて切り替わる", SpeedMeterFollowsCardMode);
@@ -474,11 +475,58 @@ internal static class UsagePaceTests
 
         gpt = Item(AiServiceType.GPT, 0, 80);
         var exhausted = Speed(gpt, RecommendationTargetKey.GPT, Pace(60))!;
-        Check.Equal(("100", new SpeedReadout("週次切れ", "なし")), (exhausted.RateText, exhausted.Range), "枯渇中の表示が正しくありません");
+        Check.Equal(("--", "", 0d, "停止中", new SpeedReadout("週次切れ", "なし")),
+            (exhausted.RateText, exhausted.RateUnit, exhausted.GaugeValue, exhausted.WindowLabel, exhausted.Range), "枯渇中の表示が正しくありません");
         gpt.SecondaryLimit!.RemainingPercent = 0;
-        Check.Equal(new SpeedReadout("回復まで", "4.0", "日"), Speed(gpt, RecommendationTargetKey.GPT, Pace(60))!.Range, "週次枠も枯渇した時に、5時間枠だけの回復時刻を示しています");
+        var bothExhausted = Speed(gpt, RecommendationTargetKey.GPT, Pace(60))!;
+        Check.Equal(("--", 0d, new SpeedReadout("週次平均", "--"), new SpeedReadout("回復まで", "4.0", "日")),
+            (bothExhausted.RateText, bothExhausted.GaugeValue, bothExhausted.Sub, bothExhausted.Range), "週次枠も枯渇した時に、5時間枠だけの回復時刻や残存ペースを示しています");
         gpt.CliInfo.IsSubscribed = false;
         Check.Equal(null, Speed(gpt, RecommendationTargetKey.GPT, Pace(60)), "未契約のAIにペースメーターを表示しています");
+        return Task.CompletedTask;
+    }
+
+    private static Task PaceMeterStopsWhenFuelIsEmpty()
+    {
+        // 1. 単一枠(Grok週次) 0%(EMPTY): 残り日数が減っても 24%/日 → 14%/日 のように計算・点灯させず、常に針0・--・停止中
+        foreach (double daysLeft in new[] { 6.0, 2.9, 1.0, 0.2 })
+        {
+            var grok = Item(AiServiceType.Grok, 0, 0, hoursLeft: daysLeft * 24);
+            var speed = Speed(grok, RecommendationTargetKey.Grok, null)!;
+            Check.Equal((0d, false, "--", "", "停止中"),
+                (speed.GaugeValue, speed.HasUsage, speed.RateText, speed.RateUnit, speed.WindowLabel),
+                $"Grok枯渇時(残{daysLeft}日)にペースメーターが動いています");
+            Check.Equal(new SpeedReadout("1日目安", "--"), speed.Sub, $"Grok枯渇時(残{daysLeft}日)の左表示が正しくありません");
+            Check.Equal("回復まで", speed.Range.Label, $"Grok枯渇時(残{daysLeft}日)の右見出しが回復までではありません");
+            Check.True(speed.ToolTip.Contains("使用ペースの表示を停止しています") && !speed.ToolTip.Contains("使用ペース:"),
+                $"Grok枯渇時のツールチップに不要なペース計算が残っています: {speed.ToolTip}");
+        }
+
+        // 2. 2段枠: 5時間のみ 0%(EMPTY) かつ 週次あり → 中央ゲージは停止、左(週次平均)・右(週次切れ)は有効なまま維持
+        var claude = Item(AiServiceType.Claude, 0, 76, hoursLeft: 1.5, daysLeft: 5.84);
+        var claudeSpeed = Speed(claude, RecommendationTargetKey.Claude, null)!;
+        Check.Equal((0d, false, "--", "", "停止中"),
+            (claudeSpeed.GaugeValue, claudeSpeed.HasUsage, claudeSpeed.RateText, claudeSpeed.RateUnit, claudeSpeed.WindowLabel),
+            "5時間枠枯渇時に中央ゲージが停止していません");
+        Check.Equal((new SpeedReadout("週次平均", "21", "%/日", PaceLevel.Fast), new SpeedReadout("週次切れ", "3.7", "日後", PaceLevel.Fast)),
+            (claudeSpeed.Sub, claudeSpeed.Range), "5時間枠だけの枯渇で週次枠の集計まで消えています");
+
+        // 3. 2段枠: 週次のみ 0%(EMPTY) かつ 5時間あり → 全体が利用不可なので中央ゲージも週次平均も停止し、右は回復まで
+        var gptWeeklyEmpty = Item(AiServiceType.GPT, 50, 0, hoursLeft: 3, daysLeft: 4);
+        var gptSpeed = Speed(gptWeeklyEmpty, RecommendationTargetKey.GPT, null)!;
+        Check.Equal((0d, false, "--", "", "停止中"),
+            (gptSpeed.GaugeValue, gptSpeed.HasUsage, gptSpeed.RateText, gptSpeed.RateUnit, gptSpeed.WindowLabel),
+            "週次枠枯渇時に中央ゲージが停止していません");
+        Check.Equal((new SpeedReadout("週次平均", "--"), new SpeedReadout("回復まで", "4.0", "日")),
+            (gptSpeed.Sub, gptSpeed.Range), "週次枠枯渇時の左右表示が正しくありません");
+
+        // 4. 単一枠(Copilot月次) 0%(EMPTY) → 針0・--・停止中・回復まで
+        var copilot = Item(AiServiceType.Copilot, 0, 0, hoursLeft: 10 * 24);
+        var copilotSpeed = Speed(copilot, RecommendationTargetKey.Copilot, null)!;
+        Check.Equal((0d, "--", "", "停止中", new SpeedReadout("1日目安", "--"), new SpeedReadout("回復まで", "10.0", "日")),
+            (copilotSpeed.GaugeValue, copilotSpeed.RateText, copilotSpeed.RateUnit, copilotSpeed.WindowLabel, copilotSpeed.Sub, copilotSpeed.Range),
+            "Copilot枯渇時の表示が正しくありません");
+
         return Task.CompletedTask;
     }
 
@@ -498,7 +546,8 @@ internal static class UsagePaceTests
         Check.Equal(new SpeedReadout("週次平均", "3.0", "%/日"), Sub(AiServiceType.Claude, RecommendationTargetKey.Claude, 97, Now.AddDays(7).AddHours(-5)), "使い始めの週次平均が過大です");
         // 桁が増える場合 (10%以上は整数、上限は100%/日)
         Check.Equal("10", Sub(AiServiceType.Claude, RecommendationTargetKey.Claude, 60, Now.AddDays(3)).Value, "2桁の週次平均が正しくありません");
-        Check.Equal("100", Sub(AiServiceType.GPT, RecommendationTargetKey.GPT, 0, Now.AddDays(6.5)).Value, "1日で使い切った時の週次平均が正しくありません");
+        Check.Equal("99", Sub(AiServiceType.GPT, RecommendationTargetKey.GPT, 1, Now.AddDays(6.5)).Value, "1日で99%使った時の週次平均が正しくありません");
+        Check.Equal("--", Sub(AiServiceType.GPT, RecommendationTargetKey.GPT, 0, Now.AddDays(6.5)).Value, "週次枠枯渇時は週次平均を停止(--)する必要があります");
         // 針が週次・月次枠のAIでは、同じ平均を繰り返さず、使い切るための1日の目安を示す
         Check.Equal(new SpeedReadout("1日目安", "4.0", "%/日"), Sub(AiServiceType.Copilot, RecommendationTargetKey.Copilot, 80, Now.AddDays(20)), "月次枠の目安が正しくありません");
         Check.Equal("30", Sub(AiServiceType.Grok, RecommendationTargetKey.Grok, 30, Now.AddHours(6)).Value, "リセットまで1日未満の目安が、残量を超えています");
