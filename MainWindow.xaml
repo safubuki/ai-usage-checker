@@ -83,7 +83,11 @@
                             <Button.ContextMenu>
                                 <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                     <MenuItem Header="CLI更新通知を再表示" InputGestureText="Ctrl+Shift+U"
-                                              Command="{Binding ShowCliUpdateNotificationCommand}"/>
+                                              Command="{Binding ShowCliUpdateNotificationCommand}">
+                                        <MenuItem.Icon>
+                                            <TextBlock Style="{StaticResource MenuIconStyle}" Text="&#xEA8F;"/>
+                                        </MenuItem.Icon>
+                                    </MenuItem>
                                 </ContextMenu>
                             </Button.ContextMenu>
                             <!-- 起動時の自動更新で無効になっても、標準テーマの白い背景を出さない。 -->
@@ -171,11 +175,23 @@
                             <Button.ContextMenu>
                                 <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                     <MenuItem Header="{Binding RecommendationToggleMenuHeader}"
-                                              Command="{Binding ToggleRecommendationEnabledCommand}"/>
+                                              Command="{Binding ToggleRecommendationEnabledCommand}">
+                                        <MenuItem.Icon>
+                                            <TextBlock Style="{StaticResource MenuIconStyle}" Text="&#xE734;"/>
+                                        </MenuItem.Icon>
+                                    </MenuItem>
                                     <MenuItem Header="{Binding SpeedMeterToggleMenuHeader}"
-                                              Command="{Binding ToggleSpeedMeterCommand}"/>
+                                              Command="{Binding ToggleSpeedMeterCommand}">
+                                        <MenuItem.Icon>
+                                            <TextBlock Style="{StaticResource MenuIconStyle}" Text="&#xEC4A;"/>
+                                        </MenuItem.Icon>
+                                    </MenuItem>
                                     <MenuItem Header="設定を開く..."
-                                              Command="{Binding OpenRecommendationSettingsCommand}"/>
+                                              Command="{Binding OpenRecommendationSettingsCommand}">
+                                        <MenuItem.Icon>
+                                            <TextBlock Style="{StaticResource MenuIconStyle}" Text="&#xE713;"/>
+                                        </MenuItem.Icon>
+                                    </MenuItem>
                                 </ContextMenu>
                             </Button.ContextMenu>
                             <Button.Template>
@@ -714,8 +730,28 @@
                 MouseLeftButtonDown="DockedBorder_MouseLeftButtonDown"
                 MouseMove="DockedBorder_MouseMove"
                 MouseLeftButtonUp="DockedBorder_MouseLeftButtonUp"
-                ToolTip="クリックで通常復帰 / 上下ドラッグで移動"
+                ToolTip="クリックで通常復帰 / 上下ドラッグで移動 / 右クリックでメニュー"
                 Visibility="{Binding IsDocked, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border.ContextMenu>
+                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                    <MenuItem Command="{Binding RefreshAllCommand}">
+                        <MenuItem.Icon>
+                            <TextBlock Style="{StaticResource MenuIconStyle}" Text="&#xE72C;"/>
+                        </MenuItem.Icon>
+                        <!-- サイド表示では同期状況の文字が見えないため、取得中であることをメニューの文言で示す -->
+                        <MenuItem.Style>
+                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                <Setter Property="Header" Value="今すぐ更新"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsRefreshing}" Value="True">
+                                        <Setter Property="Header" Value="更新中..."/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </MenuItem.Style>
+                    </MenuItem>
+                </ContextMenu>
+            </Border.ContextMenu>
             <Border.Effect>
                 <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.45" Color="#000000"/>
             </Border.Effect>

@@ -218,12 +218,46 @@ internal static class DockedSideViewTests
             AssertRenderedSlots(itemSurfaces, dockedBorder, expectedStates, "状態変化・並べ替え後 (0%枯渇 / 未契約-- / 月次)");
             SaveImage(dockedBorder, "docked-side-bar-states.png");
 
+            AssertRefreshMenu(dockedBorder, context);
+
             Console.WriteLine("成功: サイド表示UI: 上段3件のスリム表示(40x146)・円グラフ・中央アイコン・1行残量・並べ替え追従・寸法検証");
         }
         finally
         {
             window.Close();
         }
+    }
+
+    private static void AssertRefreshMenu(Border dockedBorder, DockedMainWindowContext context)
+    {
+        // メニューの接続と操作可否の再評価は描画より低い優先度で行われるため、そこまで処理を進める。
+        void ProcessPending() => dockedBorder.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+
+        var menu = dockedBorder.ContextMenu;
+        Check.True(menu != null, "サイド表示バーに右クリックメニューがありません");
+        menu!.PlacementTarget = dockedBorder;
+        ProcessPending();
+
+        var refresh = (MenuItem)menu.Items[0];
+        Check.True(ReferenceEquals(refresh.Command, context.RefreshAllCommand), "右クリックの更新操作がViewModelに接続されていません");
+        Check.Equal("今すぐ更新", (string)refresh.Header, "右クリックの更新項目の文言が一致しません");
+        Check.True(refresh.IsEnabled, "待機中に右クリックから更新できません");
+        var sharedTemplate = ((Style)Application.Current.FindResource(typeof(MenuItem))).Setters.OfType<Setter>()
+            .Single(setter => setter.Property == Control.TemplateProperty).Value;
+        Check.True(ReferenceEquals(sharedTemplate, refresh.Template), "右クリックの更新項目が共通のメニュースタイルを引き継いでいません");
+        refresh.Command.Execute(null);
+        Check.Equal(1, context.RefreshCount, "右クリックの更新操作が全体更新を呼びません");
+
+        context.SetRefreshing(true);
+        ProcessPending();
+        Check.Equal("更新中...", (string)refresh.Header, "取得中であることが右クリックメニューに表示されません");
+        Check.True(!refresh.IsEnabled, "取得中に右クリックから重ねて更新できます");
+
+        context.SetRefreshing(false);
+        ProcessPending();
+        Check.Equal("今すぐ更新", (string)refresh.Header, "取得完了後に右クリックメニューの文言が戻りません");
+        Check.True(refresh.IsEnabled, "取得完了後に右クリックから更新できません");
+        Console.WriteLine("成功: サイド表示UI: 右クリックメニューからの手動更新・取得中の表示と二重操作の防止");
     }
 
     private static void AssertRenderedSlots(
@@ -316,11 +350,15 @@ internal static class DockedSideViewTests
         public bool IsSpeedMeterEnabled => true;
         public bool IsRecommendationDetailVisible => false;
         public string StatusText => "同期完了";
+        public bool IsRefreshing { get; private set; }
+        public int RefreshCount { get; private set; }
+        public RelayCommand RefreshAllCommand { get; }
         public CliUpdateNotificationViewModel CliUpdates { get; }
         public RecommendationSettingsViewModel RecommendationSettingsVm { get; } = new(new RecommendationSettings(), () => { });
 
         public DockedMainWindowContext()
         {
+            RefreshAllCommand = new RelayCommand(() => RefreshCount++, () => !IsRefreshing);
             CliUpdates = new CliUpdateNotificationViewModel(new AppSettings(), () => { },
                 _ => Task.FromResult(true), () => true, _ => { }, _ => { });
             Items = InitialCatalogFactory.CreateInitialServices(["GPT/Codex", "Antigravity", "Grok", "Claude", "Copilot"]);
@@ -344,6 +382,13 @@ internal static class DockedSideViewTests
             claude.UpdateStatusAndCheckRecovery();
 
             SyncDockedItems();
+        }
+
+        public void SetRefreshing(bool value)
+        {
+            IsRefreshing = value;
+            OnPropertyChanged(nameof(IsRefreshing));
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         }
 
         public void ReorderForStateChecks()

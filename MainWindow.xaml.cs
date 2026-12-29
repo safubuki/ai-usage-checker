@@ -42,6 +42,8 @@ public partial class MainWindow : Window
         _viewModel = new MainViewModel();
         DataContext = _viewModel;
         _ = new UsageCardDragDrop(UsageCardsControl, _viewModel.MoveItem, _viewModel.OpenDetail);
+        // ドラッグ中にメニューが開くとマウスのキャプチャを奪われ、ボタンを離してもバーがマウスに追従し続けるため開かせない。
+        DockedWidgetBorder.ContextMenuOpening += (_, e) => e.Handled = _isDockDragging;
 
         Loaded += MainWindow_Loaded;
     }

@@ -496,7 +496,7 @@ public class AiUsageItem : ViewModelBase
             }
 
             lines.Add("");
-            lines.Add("クリックで通常復帰 / 上下ドラッグで移動");
+            lines.Add("クリックで通常復帰 / 上下ドラッグで移動 / 右クリックでメニュー");
             return string.Join("\n", lines);
         }
     }

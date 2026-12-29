@@ -166,6 +166,92 @@
             </Style.Triggers>
         </Style>
 
+        <!-- 右クリックメニュー共通の見た目。Windows 既定の白いメニューではなく、アプリの緑に合わせた暗い角丸パネルにする。
+             MenuItem に個別の Style を書くときは BasedOn でこのスタイルを引き継ぐ。 -->
+        <Style TargetType="ContextMenu">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="HasDropShadow" Value="False"/>
+            <Setter Property="Foreground" Value="#E3F1EA"/>
+            <Setter Property="FontFamily" Value="Segoe UI, Yu Gothic UI"/>
+            <Setter Property="FontSize" Value="12"/>
+            <!-- 太字のボタンに付けたメニューでも、ボタンの太さを引き継がせない -->
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="UseLayoutRounding" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <!-- 影の描画分だけ外側に余白を取る。影は文字がにじまないよう別の層に付ける。 -->
+                        <Grid Margin="4,2,10,10" MinWidth="148">
+                            <Border CornerRadius="9" Background="#121C17">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#000000" BlurRadius="10" ShadowDepth="2" Opacity="0.5"/>
+                                </Border.Effect>
+                            </Border>
+                            <Border CornerRadius="9" BorderThickness="1" Padding="4">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#1B2E25" Offset="0"/>
+                                        <GradientStop Color="#13201A" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <Border.BorderBrush>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#10B981" Offset="0"/>
+                                        <GradientStop Color="#2E7255" Offset="0.5"/>
+                                        <GradientStop Color="#24513E" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.BorderBrush>
+                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                            </Border>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- 左端にアイコン、右端にショートカットを並べる1階層の項目 (サブメニューは使っていないため持たない) -->
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#E3F1EA"/>
+            <Setter Property="Padding" Value="4,6,12,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="ItemSurface" Background="Transparent" BorderBrush="Transparent"
+                                BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="26"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter ContentSource="Icon" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True"
+                                                  Margin="2,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}"
+                                           Margin="18,0,0,0" FontSize="10.5" Foreground="#8BA39A" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemSurface" Property="Background" Value="#1F4D3A"/>
+                                <Setter TargetName="ItemSurface" Property="BorderBrush" Value="#2E7255"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ItemSurface" Property="Opacity" Value="0.5"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="MenuIconStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="#34D399"/>
+        </Style>
+
         <!-- 計器盤の見出し (FUEL = 残量 / PACE = 使用ペース)。カードとおすすめパネルで共通 -->
         <Style x:Key="InstrumentCaptionStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="7.5"/>
